@@ -1,0 +1,264 @@
+import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, STATUS_LABEL, showErrors, api } from '../core.js';
+import { chips, options, uploaderHtml, initUploader, imgs } from '../ui.js';
+import { zoom } from './public.js';
+
+const pad = (n) => String(n).padStart(2, '0');
+const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const EGG = { egg: 'With egg', eggless: 'Eggless', either: 'Egg or eggless' };
+const FUL = { delivery: 'Delivery', pickup: 'Pickup', either: 'Delivery or pickup' };
+
+/** Weight we can compare against a quotation (same rule the server uses: ~10 servings per kg). */
+const wantedWeight = (r) => r.weight_kg ?? (r.servings ? r.servings / 10 : null);
+
+export function registerCustomer(route) {
+  // ---------- Upload a custom cake request ----------
+  route('/request/new', () => {
+    const cfg = state.config;
+    const cities = cfg.cities;
+    const minDate = localDate(new Date(Date.now() + cfg.min_lead_hours * 3600_000));
+    const maxDate = localDate(new Date(Date.now() + 180 * 86400_000));
+    if (!cities.length) return { html: h`<section class="page narrow"><div class="empty"><h1>We’re not live anywhere yet</h1><p>No city has been opened for requests. Please check back soon.</p></div></section>` };
+    const city = cities[0];
+    return { html: h`<section class="page narrow">
+      <h1>Get cake quotes</h1>
+      <p class="muted">Upload one photo and the details once. Matching bakeries reply with a price. You never have to message them one by one, and your phone number and address stay private until you book.</p>
+      <form id="f" novalidate>
+        <p class="form-alert" hidden role="alert"></p>
+        <div class="card">
+          ${uploaderHtml('img', { label: 'Reference photo(s) of the cake you want', field: 'images', hint: 'Up to 5 photos. Screenshots from Instagram or Pinterest work well.' })}
+        </div>
+        <div class="card" style="margin-top:1rem">
+          <h2>The cake</h2>
+          <div class="two">
+            <label class="field"><span>Occasion / cake type</span><select name="cake_type" required>${options(cfg.categories, 'Birthday')}</select></label>
+            <label class="field"><span>Flavour</span><input type="text" name="flavor" list="flavors" required placeholder="e.g. Chocolate truffle" autocomplete="off"><datalist id="flavors">${cfg.flavors.map((f) => h`<option value="${f}">`)}</datalist></label>
+          </div>
+          <div class="two">
+            <label class="field" data-field="weight_kg"><span>Weight (kg)</span><input type="number" name="weight_kg" min="0.25" max="50" step="0.25" inputmode="decimal" placeholder="e.g. 2"><small class="hint">Enter the weight, the servings, or both.</small></label>
+            <label class="field"><span>Servings (people)</span><input type="number" name="servings" min="1" max="1000" inputmode="numeric" placeholder="e.g. 20"></label>
+          </div>
+          <div class="two">
+            <label class="field"><span>Shape</span><select name="shape">${options(cfg.shapes, '', 'No preference')}</select></label>
+            <fieldset class="field" data-field="egg_pref"><legend>Egg preference</legend>${chips('egg_pref', [['either', 'No preference'], ['egg', 'With egg'], ['eggless', 'Eggless']], ['either'], { radio: true })}</fieldset>
+          </div>
+          <label class="field"><span>Design requirements</span><textarea name="design_notes" maxlength="1500" placeholder="Colours, theme, text on the cake, toppers, number of tiers…"></textarea></label>
+        </div>
+        <div class="card" style="margin-top:1rem">
+          <h2>When and where</h2>
+          <div class="two">
+            <label class="field"><span>Required date</span><input type="date" name="delivery_date" min="${minDate}" max="${maxDate}" required><small class="hint">At least ${cfg.min_lead_hours} hours from now.</small></label>
+            <label class="field"><span>Required time</span><input type="time" name="delivery_time" value="17:00" required></label>
+          </div>
+          <fieldset class="field" data-field="fulfilment"><legend>Delivery or pickup</legend>${chips('fulfilment', [['delivery', 'Delivery'], ['pickup', 'I’ll pick it up'], ['either', 'Either is fine']], ['delivery'], { radio: true })}</fieldset>
+          <div class="two">
+            <label class="field"><span>City</span><select name="city_id" required>${options(cities.map((c) => [c.id, c.name]), city.id)}</select></label>
+            <label class="field"><span>Area</span><select name="area_id" id="area" required>${options(city.areas.map((a) => [a.id, a.name]), '', 'Choose your area')}</select><small class="hint">Only bakeries that serve this area receive your request.</small></label>
+          </div>
+          <label class="field" id="addr-wrap"><span>Full delivery address</span><textarea name="delivery_address" maxlength="300" placeholder="House / flat no., street, landmark" style="min-height:76px"></textarea><small class="hint">Not shared with bakeries until you book one.</small></label>
+        </div>
+        <div class="card" style="margin-top:1rem">
+          <h2>Budget &amp; extras</h2>
+          <label class="field"><span>Budget (₹), optional</span><input type="number" name="budget" min="100" step="50" inputmode="numeric" placeholder="e.g. 2500"><small class="hint">Helps bakeries quote realistically. It is a guide, not a cap.</small></label>
+          <label class="field"><span>Anything else?</span><textarea name="notes" maxlength="1500" placeholder="Allergies, delivery instructions, surprise timing…"></textarea></label>
+        </div>
+        <div class="sticky-sum"><span class="muted small">Free for you. Bakeries quote at no cost.</span><button class="btn primary" type="submit">Send to bakeries</button></div>
+      </form></section>`,
+    setup: (app) => {
+      const f = $('#f', app);
+      const up = initUploader(app, 'img', { max: 5 });
+      const fill = () => {
+        const c = cities.find((x) => x.id === Number(f.elements.city_id.value));
+        $('#area', app).innerHTML = options((c?.areas || []).map((a) => [a.id, a.name]), '', 'Choose your area').s;
+      };
+      f.elements.city_id.addEventListener('change', fill);
+      const addr = () => { $('#addr-wrap', app).hidden = val(f, 'fulfilment') === 'pickup'; };
+      $$('[name=fulfilment]', f).forEach((r) => r.addEventListener('change', addr));
+      f.addEventListener('submit', (e) => {
+        e.preventDefault();
+        submitting(f, async () => {
+          const num = (n) => (val(f, n) === '' ? null : Number(val(f, n)));
+          const data = {
+            cake_type: val(f, 'cake_type'), flavor: val(f, 'flavor'), servings: num('servings'), weight_kg: num('weight_kg'),
+            shape: val(f, 'shape') || null, design_notes: val(f, 'design_notes') || null, egg_pref: val(f, 'egg_pref'),
+            fulfilment: val(f, 'fulfilment'), delivery_date: val(f, 'delivery_date'), delivery_time: val(f, 'delivery_time'),
+            city_id: num('city_id'), area_id: num('area_id'), delivery_address: val(f, 'delivery_address') || null,
+            budget: num('budget'), notes: val(f, 'notes') || null,
+          };
+          const fd = new FormData();
+          fd.append('data', JSON.stringify(data));
+          up.files().forEach((file) => fd.append('images', file, file.name));
+          const r = await api('POST', '/api/requests', fd);
+          go(`#/requests/${r.id}/sent?matched=${r.matched}`);
+        });
+      });
+    } };
+  }, { roles: ['customer'], title: 'New cake request' });
+
+  // ---------- Request submission confirmation ----------
+  route('/requests/:id/sent', async ({ params, query }) => {
+    const d = await GET(`/api/requests/${params.id}`);
+    const n = d.counts.matched;
+    const r = d.request;
+    return { html: h`<section class="page narrow">
+      <div class="card center" style="padding:2rem 1.2rem">
+        <div style="font-size:2.6rem" aria-hidden="true">🎂</div>
+        <h1 style="font-size:1.9rem">${n ? 'Your request is on its way' : 'Request saved'}</h1>
+        ${n ? h`<p style="margin-inline:auto">We sent it to <b>${n} ${n === 1 ? 'bakery' : 'bakeries'}</b> that serve ${r.area}, make ${r.cake_type.toLowerCase()} cakes and are free on ${fmtDate(r.delivery_date)}. Each one decides on its own whether to quote.</p>
+          <p class="muted" style="margin-inline:auto">Quotations usually start arriving within a few hours. We’ll notify you for each one, and you can compare them side by side. Quotes stay open until ${fmtDateTime(r.quotes_close_at)}.</p>`
+    : h`<p style="margin-inline:auto">No registered bakery matches this request yet (area, date, egg preference or size). Your request stays open, and we’ll send it to bakeries that join or become available.</p>
+          <p class="muted" style="margin-inline:auto">You can also try again later from the request page, or change your date or area with a new request.</p>`}
+        <div class="row" style="justify-content:center;margin-top:1rem"><a class="btn primary" href="#/requests/${r.id}">View my request</a><a class="btn" href="#/dashboard">My cakes</a></div>
+      </div>
+      <div class="card flat" style="margin-top:1rem"><h3>What happens next</h3><ol class="muted"><li>Bakeries review your photo and details, and send a price.</li><li>You compare quotations: price, delivery, preparation time, ratings.</li><li>You accept one and confirm your booking. Only then does that bakery get your phone number and address.</li></ol></div></section>` };
+  }, { roles: ['customer'], title: 'Request sent' });
+
+  // ---------- Customer dashboard ----------
+  route('/dashboard', async () => {
+    const [reqs, orders] = await Promise.all([GET('/api/requests'), GET('/api/orders')]);
+    const live = orders.filter((o) => !['completed', 'cancelled'].includes(o.status) && o.status !== 'pending_booking');
+    const pending = orders.filter((o) => o.status === 'pending_booking');
+    const reqRow = (r) => h`<a class="card req" href="#/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph"></div>`}
+      <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${statusBadge(r.status)}</div>
+        <div class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} · ${r.area}</div>
+        <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.status === 'open' ? h`<span class="badge ${r.quotes ? 'good' : ''}">${r.quotes} quotation${r.quotes === 1 ? '' : 's'} from ${r.matched} bakeries</span>${r.best_total ? h`<span class="meta">Lowest total ${money(r.best_total)}</span>` : ''}` : ''}${r.order ? h`<span class="badge">${STATUS_LABEL[r.order.status] || r.order.status}</span>` : ''}</div></div></a>`;
+    return { html: h`<section class="page mid">
+      <div class="page-head"><h1>My cakes</h1><a class="btn primary" href="#/request/new">New request</a></div>
+      ${pending.map((o) => h`<div class="note-box" style="margin-bottom:1rem"><b>Finish your booking with ${o.bakery_name}.</b> Your quotation is on hold until ${fmtDateTime(o.hold_expires_at)}. <a href="#/checkout/${o.id}">Continue booking</a></div>`)}
+      ${live.length ? h`<h2>Orders in progress</h2><div class="stack">${live.map((o) => h`<a class="card req" href="#/orders/${o.id}" style="grid-template-columns:1fr"><div class="row between"><h3>${o.bakery_name}</h3>${statusBadge(o.status)}</div><div class="meta">${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${money(o.total)} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'} ${demoBadge(o.is_demo)}</div></a>`)}</div>` : ''}
+      <h2 style="margin-top:1.6rem">My requests</h2>
+      ${reqs.length ? h`<div class="stack">${reqs.map(reqRow)}</div>` : h`<div class="empty"><h2>No requests yet</h2><p>Upload a photo of the cake you want and let bakeries come to you.</p><a class="btn primary" href="#/request/new">Get cake quotes</a></div>`}
+      ${orders.filter((o) => ['completed', 'cancelled'].includes(o.status)).length ? h`<h2 style="margin-top:1.6rem">Order history</h2><div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Bakery</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${orders.filter((o) => ['completed', 'cancelled'].includes(o.status)).map((o) => h`<tr><td>${fmtDate(o.delivery_date)}</td><td>${o.bakery_name}</td><td>${money(o.total)}</td><td>${statusBadge(o.status)}</td><td><a href="#/orders/${o.id}">${o.status === 'completed' && !o.reviewed ? 'Rate' : 'View'}</a></td></tr>`)}</tbody></table></div>` : ''}
+    </section>` };
+  }, { roles: ['customer'], title: 'My cakes' });
+
+  // ---------- Quotation comparison ----------
+  route('/requests/:id', async ({ params, onLeave }) => {
+    let d = await GET(`/api/requests/${params.id}`);
+    let view = 'cards'; let sort = 'price';
+    const sig = (x) => JSON.stringify([x.quotes.map((q) => [q.id, q.status, q.updated_at]), x.messages.length, x.request.status, x.order?.status, x.counts]);
+
+    const ordered = () => {
+      const live = d.quotes.filter((q) => q.status !== 'expired');
+      const dead = d.quotes.filter((q) => q.status === 'expired');
+      const key = { price: (q) => q.total, rating: (q) => -(q.bakery.stats.avg_rating || 0), prep: (q) => q.prep_hours }[sort];
+      return [...live].sort((a, b) => key(a) - key(b) || a.total - b.total).concat(dead);
+    };
+    const flags = () => {
+      const live = d.quotes.filter((q) => q.status === 'submitted' || q.status === 'accepted');
+      const f = {};
+      if (live.length < 2) return f;
+      const lo = Math.min(...live.map((q) => q.total)); const fast = Math.min(...live.map((q) => q.prep_hours));
+      const rated = live.filter((q) => q.bakery.stats.review_count);
+      const top = rated.length ? Math.max(...rated.map((q) => q.bakery.stats.avg_rating)) : null;
+      for (const q of live) f[q.id] = [q.total === lo && 'Lowest price', top != null && q.bakery.stats.review_count && q.bakery.stats.avg_rating === top && 'Top rated', q.prep_hours === fast && live.filter((x) => x.prep_hours === fast).length < live.length && 'Fastest'].filter(Boolean);
+      return f;
+    };
+    const expired = (q) => q.status === 'expired' || new Date(q.valid_until) < new Date();
+    const canAccept = (q) => d.request.status === 'open' && q.status === 'submitted' && !expired(q);
+
+    const sizeCheck = (q) => {
+      const r = d.request; const w = wantedWeight(r);
+      const flavorOk = q.confirmed_flavor.toLowerCase() === r.flavor.toLowerCase();
+      const sizeOk = w == null || Math.abs(q.confirmed_weight_kg - w) < 0.01;
+      return h`${q.confirmed_flavor}, ${q.confirmed_weight_kg} kg${q.confirmed_servings ? ` (${q.confirmed_servings} servings)` : ''}
+        ${flavorOk && sizeOk ? h`<br><small class="muted">Matches your request</small>` : h`<br><small class="mismatch">You asked for ${r.flavor}${w != null ? `, ${w} kg` : ''}</small>`}`;
+    };
+    const feas = (q) => (q.feasibility === 'yes' ? h`<span class="badge good">Can make this design</span>` : h`<span class="badge warn">With changes</span>`);
+    const fulfil = (q) => [q.offers_delivery && 'Delivery', q.offers_pickup && 'Pickup'].filter(Boolean).join(' & ');
+    const rating = (b) => (b.stats.review_count ? h`${stars(b.stats.avg_rating)} <span class="meta">${b.stats.avg_rating} (${b.stats.review_count})</span>` : h`<span class="badge">New, no reviews yet</span>`);
+    const bakeryHead = (b) => h`<a href="#/bakeries/${b.id}"><b>${b.name}</b></a> ${b.promoted ? h`<span class="badge promo">Promoted</span>` : ''} ${demoBadge(b.is_demo)}<div class="meta">${b.type === 'home' ? 'Home baker' : 'Bakery shop'} · ${b.city}</div>`;
+
+    const card = (q, fl) => h`<article class="card quote ${(fl[q.id] || []).includes('Lowest price') && d.quotes.length > 1 ? 'best' : ''}" aria-label="Quotation from ${q.bakery.name}">
+      <div class="head"><div>${bakeryHead(q.bakery)}<div style="margin-top:.3rem">${rating(q.bakery)}</div>
+        <div class="tags" style="margin-top:.4rem">${(fl[q.id] || []).map((t) => h`<span class="badge promo">${t}</span>`)}</div></div>
+        <div class="price"><span class="badge final">Final quotation</span><div class="big">${money(q.total)}</div><small>${money(q.cake_price)} cake${q.delivery_charge ? ` + ${money(q.delivery_charge)} delivery` : ''}</small></div></div>
+      <dl class="facts"><div><dt>Cake</dt><dd>${sizeCheck(q)}</dd></div><div><dt>Your design</dt><dd>${feas(q)}</dd></div><div><dt>Preparation</dt><dd>${q.prep_hours} hours</dd></div>
+        <div><dt>Fulfilment</dt><dd>${fulfil(q)}</dd></div><div><dt>Valid for</dt><dd>${expired(q) ? 'Expired' : timeLeft(q.valid_until)}<br><small class="muted">until ${fmtDateTime(q.valid_until)}</small></dd></div></dl>
+      ${q.design_note ? h`<p class="note-box info" style="margin:0"><b>About your design:</b> ${q.design_note}</p>` : ''}
+      <details><summary>Price breakdown</summary><table class="breakdown" style="margin-top:.5rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${q.delivery_charge ? h`<tr><td>Delivery</td><td>${money(q.delivery_charge)}</td></tr>` : ''}<tr class="sum"><td>Total payable</td><td>${money(q.total)}</td></tr></table></details>
+      ${q.notes ? h`<p class="small" style="margin:0"><b>Note from bakery:</b> ${q.notes}</p>` : ''}
+      <div class="row between">${q.status === 'accepted' ? h`<span class="badge good">You accepted this quotation</span>` : q.status === 'expired' || expired(q) ? h`<span class="badge bad">Expired</span>` : ''}
+        ${canAccept(q) ? h`<button class="btn primary" data-accept="${q.id}" data-name="${q.bakery.name}">Accept this quotation</button>` : ''}</div>
+    </article>`;
+
+    const table = (list) => h`<div class="tbl-wrap"><table class="cmp"><thead><tr><th scope="col"><span class="sr">Detail</span></th>${list.map((q) => h`<th scope="col">${q.bakery.name}</th>`)}</tr></thead><tbody>
+      <tr><th scope="row">Status</th>${list.map((q) => h`<td><span class="badge final">Final quotation</span></td>`)}</tr>
+      <tr><th scope="row">Cake price</th>${list.map((q) => h`<td>${money(q.cake_price)}</td>`)}</tr>
+      <tr><th scope="row">Delivery</th>${list.map((q) => h`<td>${q.delivery_charge ? money(q.delivery_charge) : 'None'}</td>`)}</tr>
+      <tr><th scope="row">Total payable</th>${list.map((q) => h`<td><b style="font-size:1.05rem">${money(q.total)}</b></td>`)}</tr>
+      <tr><th scope="row">Size &amp; flavour</th>${list.map((q) => h`<td>${sizeCheck(q)}</td>`)}</tr>
+      <tr><th scope="row">Your design</th>${list.map((q) => h`<td>${feas(q)}${q.design_note ? h`<br><small>${q.design_note}</small>` : ''}</td>`)}</tr>
+      <tr><th scope="row">Preparation</th>${list.map((q) => h`<td>${q.prep_hours} hours</td>`)}</tr>
+      <tr><th scope="row">Fulfilment</th>${list.map((q) => h`<td>${fulfil(q)}</td>`)}</tr>
+      <tr><th scope="row">Rating</th>${list.map((q) => h`<td>${rating(q.bakery)}<br><a href="#/bakeries/${q.bakery.id}/reviews" class="small">Read reviews</a></td>`)}</tr>
+      <tr><th scope="row">Valid</th>${list.map((q) => h`<td>${expired(q) ? 'Expired' : timeLeft(q.valid_until)}</td>`)}</tr>
+      <tr><th scope="row"><span class="sr">Action</span></th>${list.map((q) => h`<td>${canAccept(q) ? h`<button class="btn primary sm" data-accept="${q.id}" data-name="${q.bakery.name}">Accept</button>` : q.status === 'accepted' ? h`<span class="badge good">Accepted</span>` : ''}</td>`)}</tr>
+    </tbody></table></div>`;
+
+    const threads = () => {
+      const by = new Map();
+      d.messages.forEach((m) => { if (!by.has(m.bakery_id)) by.set(m.bakery_id, { name: m.bakery_name, list: [] }); by.get(m.bakery_id).list.push(m); });
+      if (!by.size) return '';
+      return h`<div class="section"><h2>Questions from bakeries</h2><div class="stack">${[...by.entries()].map(([bid, t]) => h`<div class="card flat"><b>${t.name}</b><div class="msgs" style="margin:.6rem 0">${t.list.map((m) => h`<div class="msg ${m.sender_role === 'customer' ? 'me' : ''}">${m.body}<small>${m.sender_role === 'customer' ? 'You' : t.name} · ${ago(m.created_at)}</small></div>`)}</div>
+        ${['open', 'booking'].includes(d.request.status) ? h`<form class="row" data-reply="${bid}" style="flex-wrap:nowrap"><label class="sr" for="rp${bid}">Reply to ${t.name}</label><input id="rp${bid}" type="text" name="body" maxlength="800" placeholder="Type your reply…" required><button class="btn dark sm" type="submit">Send</button></form>` : ''}</div>`)}</div></div>`;
+    };
+
+    const page = () => {
+      const r = d.request; const list = ordered(); const fl = flags();
+      const live = list.filter((q) => q.status !== 'expired');
+      const o = d.order;
+      return h`<section class="page">
+        <p><a href="#/dashboard">← My cakes</a></p>
+        <div class="page-head"><div><h1>${r.cake_type} cake · ${r.flavor}</h1><div class="status-line">${statusBadge(r.status)}${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
+          ${['open', 'booking'].includes(r.status) && !(o && o.status !== 'pending_booking') ? h`<button class="btn ghost sm" id="cancel-req">Cancel request</button>` : ''}</div>
+        ${o && o.status === 'pending_booking' ? h`<div class="note-box" style="margin-bottom:1rem"><b>Your booking isn’t finished yet.</b> The quotation is held for you until ${fmtDateTime(o.hold_expires_at)}. <a href="#/checkout/${o.id}">Continue booking</a></div>` : ''}
+        ${o && o.status !== 'pending_booking' ? h`<div class="note-box" style="margin-bottom:1rem;background:var(--ok-t);border-color:#B7DFC3;color:var(--ok)"><b>Order ${STATUS_LABEL[o.status]?.toLowerCase() || o.status}.</b> <a href="#/orders/${o.id}">Track your order</a></div>` : ''}
+        <div class="two-col">
+          <div>
+            <div class="row between" style="margin-bottom:.8rem"><h2 style="margin:0">Quotations <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.counts.quoted} of ${d.counts.matched} bakeries${d.counts.declined ? ` · ${d.counts.declined} declined` : ''}</span></h2>
+              ${live.length > 1 ? h`<div class="row"><div class="seg" role="group" aria-label="View"><button data-view="cards" aria-pressed="${view === 'cards'}">Cards</button><button data-view="table" aria-pressed="${view === 'table'}">Compare table</button></div>
+                <label class="sr" for="sort">Sort by</label><select id="sort" style="width:auto;min-height:38px"><option value="price" ${sort === 'price' ? 'selected' : ''}>Lowest total</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>Highest rated</option><option value="prep" ${sort === 'prep' ? 'selected' : ''}>Fastest</option></select></div>` : ''}</div>
+            ${live.length ? (view === 'table' && live.length > 1 ? table(live) : h`<div class="stack">${list.map((q) => card(q, fl))}</div>`)
+    : h`<div class="empty"><h3>${d.counts.matched ? 'Waiting for quotations' : 'No matching bakeries yet'}</h3><p>${d.counts.matched ? `Your request reached ${d.counts.matched} bakeries. We’ll notify you as soon as one replies. Price isn’t everything, so wait for a few and compare ratings and timing too.` : 'No registered bakery fits this request right now.'}</p>${r.status === 'open' ? h`<button class="btn sm" id="rematch">Check for new bakeries</button>` : ''}</div>`}
+            ${live.length ? h`<p class="small muted" style="margin-top:.8rem">Prices marked <span class="badge final">Final quotation</span> are confirmed by the bakery and can be accepted. A quotation becomes an order only after you accept it and complete your booking.</p>` : ''}
+            ${d.awaiting.length ? h`<div class="section"><h2>Still to respond <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.awaiting.length}</span></h2>
+              <div class="stack">${d.awaiting.map((a) => h`<div class="card flat"><div class="row between"><div>${bakeryHead(a.bakery)}</div><div class="right"><span class="badge est">Estimate only</span>${a.estimate ? h`<div><b>about ${money(a.estimate)}</b></div><small class="muted">from their starting price per kg. Not a quotation, can’t be accepted.</small>` : h`<div class="small muted">No price guide published</div>`}</div></div></div>`)}</div></div>` : ''}
+            ${threads()}
+          </div>
+          <aside class="stack"><div class="card"><h3>Your request</h3><div id="refs">${r.images.length ? imgs(r.images, 'refs') : ''}</div>
+            <dl class="kv" style="margin-top:.8rem"><dt>Egg</dt><dd>${EGG[r.egg_pref]}</dd><dt>Fulfilment</dt><dd>${FUL[r.fulfilment]}</dd>${r.shape ? h`<dt>Shape</dt><dd>${r.shape}</dd>` : ''}${r.budget ? h`<dt>Budget</dt><dd>${money(r.budget)}</dd>` : ''}<dt>Quotes close</dt><dd>${fmtDateTime(r.quotes_close_at)}</dd></dl>
+            ${r.design_notes ? h`<p class="small"><b>Design:</b> ${r.design_notes}</p>` : ''}${r.notes ? h`<p class="small"><b>Notes:</b> ${r.notes}</p>` : ''}
+            ${r.delivery_address ? h`<p class="small muted"><b>Address (private):</b> ${r.delivery_address}</p>` : ''}</div></aside>
+        </div></section>`;
+    };
+
+    return { html: page(), setup: (app) => {
+      app.addEventListener('click', zoom);
+      const redraw = () => { app.innerHTML = page().s; };
+      app.addEventListener('click', async (e) => {
+        const t = e.target.closest('button'); if (!t) return;
+        if (t.dataset.view) { view = t.dataset.view; redraw(); }
+        if (t.dataset.accept) {
+          const ok = await dialog({ title: `Accept ${t.dataset.name}’s quotation?`, body: 'We’ll hold it for you while you confirm your contact and delivery details. Nothing is final until you complete the booking.', confirm: 'Accept and continue' });
+          if (!ok) return;
+          try { const r = await POST(`/api/quotations/${t.dataset.accept}/accept`); go(`#/checkout/${r.order_id}`); } catch (er) { toast(er.message, 'error'); d = await GET(`/api/requests/${params.id}`); redraw(); }
+        }
+        if (t.id === 'cancel-req') {
+          const ok = await dialog({ title: 'Cancel this request?', body: 'Bakeries that have quoted will be told it was cancelled.', confirm: 'Cancel request', cancel: 'Keep it', danger: true });
+          if (ok) { try { await POST(`/api/requests/${params.id}/cancel`); toast('Request cancelled.'); go('#/dashboard'); } catch (er) { toast(er.message, 'error'); } }
+        }
+        if (t.id === 'rematch') { try { const r = await POST(`/api/requests/${params.id}/rematch`); toast(r.added ? `Sent to ${r.added} more ${r.added === 1 ? 'bakery' : 'bakeries'}.` : 'No new matching bakeries yet.'); d = await GET(`/api/requests/${params.id}`); redraw(); } catch (er) { toast(er.message, 'error'); } }
+      });
+      app.addEventListener('change', (e) => { if (e.target.id === 'sort') { sort = e.target.value; redraw(); } });
+      app.addEventListener('submit', async (e) => {
+        const f = e.target.closest('form[data-reply]'); if (!f) return; e.preventDefault();
+        submitting(f, async () => { await POST(`/api/requests/${params.id}/messages`, { bakery_id: Number(f.dataset.reply), body: val(f, 'body') }); d = await GET(`/api/requests/${params.id}`); redraw(); toast('Reply sent.'); });
+      });
+      const timer = setInterval(async () => {
+        if (document.hidden || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.value) return;
+        try { const next = await GET(`/api/requests/${params.id}`); if (sig(next) !== sig(d)) { const fresh = next.quotes.length > d.quotes.length; d = next; redraw(); if (fresh) toast('A new quotation just arrived.'); } } catch { /* offline: try again next tick */ }
+      }, 25000);
+      onLeave(() => clearInterval(timer));
+    } };
+  }, { roles: ['customer'], title: 'Compare quotations' });
+}

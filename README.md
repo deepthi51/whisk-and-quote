@@ -1,0 +1,46 @@
+# Whisk & Quote — custom cake quotation marketplace (MVP)
+
+One request, many bakeries. Customers upload a cake photo once; matching verified bakeries reply with final quotations; the customer compares, accepts one, books, and tracks the order.
+
+**Stack:** Node 22+ (zero npm dependencies), built-in SQLite, vanilla-JS single-page front end. Run `npm start` (needs Node >= 22.5).
+
+## Run
+- `npm start` → http://localhost:3000. First run creates the admin (`ADMIN_EMAIL`, `ADMIN_PASSWORD`; a password is printed once if unset).
+- `npm run demo` → same, plus clearly labelled **Demo** bakeries/reviews (`npm run demo:clear` or Admin → Settings removes them). No fake data exists outside demo mode.
+- `npm test` → end-to-end API tests on a temp database.
+
+## Config (env)
+`PORT`, `DATA_DIR` (database + uploads), `COOKIE_SECURE=true` behind HTTPS, `BRAND_NAME`, `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` (online payment appears only when set; untested against a live account — try test keys first).
+
+## Key rules implemented
+- Requests go only to approved bakeries matching area, cake type, egg preference, size, date, lead time and daily capacity; each bakery decides whether to quote.
+- Bakeries never see customer name/phone/address until the customer books them.
+- Quote → accept (held for booking window) → booking confirmation → confirmed order. Estimates ("from ₹/kg") are labelled *Estimate only* and can't be accepted.
+- Free pilot: commission/subscriptions/promoted listings are admin-switchable and off by default; nobody is charged for unmatched requests.
+- Cities and areas are data (Admin → Cities): expanding = add a city and its areas.
+
+## Sign-up verification by code (OTP)
+At sign-up (customers and bakeries) the person chooses **Text message to my phone** or **Email me a code**, and that one is verified with a 6-digit code (5-minute expiry, single use, 5 tries, resend limits). The server checks it, so it can't be skipped.
+
+Codes are only **really delivered** once you configure a sender (set these before `npm start`):
+
+**Email (free with Gmail):** turn on 2-step verification for the Gmail account, create an *App password* (Google Account → Security → App passwords), then
+```
+SMTP_HOST=smtp.gmail.com  SMTP_PORT=465  SMTP_USER=you@gmail.com  SMTP_PASS=<16-char app password>  SMTP_FROM="Whisk & Quote <you@gmail.com>"
+```
+**SMS (pick one provider with `OTP_PROVIDER`):**
+```
+OTP_PROVIDER=fast2sms   FAST2SMS_API_KEY=...                           # OTP route, no DLT template needed (needs a small recharge)
+OTP_PROVIDER=msg91      MSG91_AUTHKEY=...  MSG91_TEMPLATE_ID=...       # needs a DLT-approved OTP template; the template must contain ##OTP##
+OTP_PROVIDER=twilio     TWILIO_ACCOUNT_SID=...  TWILIO_AUTH_TOKEN=...  TWILIO_FROM=+1...
+```
+Request formats were checked against a mock server only; none has been tried against a live account, so send yourself a test code first.
+
+Without a sender, the code is only printed in the server window, and the sign-up page says sending isn't set up. For local testing, `OTP_DEV_ECHO=true` shows the code on the page: never use it for real customers.
+Other switches: `OTP_PHONE=false` / `OTP_EMAIL=false` remove that channel; `OTP_REQUIRED=false` turns verification off; set `OTP_SECRET` to a long random string in production.
+
+## Email address checking
+Only genuine emails are accepted. Always on: typo domains (gmial.com), throwaway domains and domains with no mail server are rejected, live on the form and again on the server. Optional paid mailbox check: `EMAIL_VERIFY_PROVIDER=kickbox` + `KICKBOX_API_KEY`, or `zerobounce` + `ZEROBOUNCE_API_KEY` (checked against mock servers only). `EMAIL_VERIFY=off` disables it; `EMAIL_VERIFY_STRICT=true` refuses sign-ups when the service is down.
+
+## Going public
+See **PUBLIC.md** (Render/Railway/Docker, settings, pre-launch checklist). Behind a host's proxy set `TRUST_PROXY=true` and `COOKIE_SECURE=true`; in `NODE_ENV=production` codes are never shown on the page and a channel is offered only if a real sender is configured.

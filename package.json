@@ -1,0 +1,21 @@
+{
+  "name": "whisk-and-quote",
+  "version": "1.0.0",
+  "description": "Custom cake quotation marketplace: one request, many bakery quotes.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "demo": "DEMO_MODE=true node --disable-warning=ExperimentalWarning server/index.js",
+    "demo:clear": "node --disable-warning=ExperimentalWarning scripts/clear-demo.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "dotenv": "^18.0.9",
+    "nodemailer": "^10.3.1"
+  }
+}
