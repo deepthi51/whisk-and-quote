@@ -51,7 +51,16 @@ orderRoutes(app);
 adminRoutes(app);
 
 async function ensureAdmin() {
-  if (get("SELECT 1 FROM users WHERE role = 'admin'")) return;
+  const existing = get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+  if (existing) {
+    if (process.env.ADMIN_PASSWORD) {
+      const mail = (process.env.ADMIN_EMAIL || '').toLowerCase();
+      if (mail) run('UPDATE users SET email = ? WHERE id = ?', mail, existing.id);
+      run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(process.env.ADMIN_PASSWORD), existing.id);
+      console.log('  Administrator login updated from ADMIN_EMAIL / ADMIN_PASSWORD.');
+    }
+    return;
+  }
   const email = (process.env.ADMIN_EMAIL || 'admin@whiskandquote.local').toLowerCase();
   const generated = !process.env.ADMIN_PASSWORD;
   const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url') + '7a';
