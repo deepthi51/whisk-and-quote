@@ -73,7 +73,7 @@ async function sendSms(phone, code) {
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
     method: 'POST',
     headers: { Authorization: 'Basic ' + Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ To: to, From: process.env.TWILIO_FROM, Body: `Your Whisk & Quote verification code is ${code}. It expires in 5 minutes. Do not share it.` }),
+    body: new URLSearchParams({ To: to, From: process.env.TWILIO_FROM, Body: `Your Whisk and Quote verification code is ${code}. It expires in 5 minutes. Do not share it.` }),
   });
   if (!res.ok) throw new Error(`SMS provider error (${res.status})`);
 }
@@ -140,7 +140,7 @@ function sendMail({ to, subject, text }) {
 async function deliver(kind, target, code) {
   if (kind === 'phone' && smsConfigured()) return sendSms(target, code);
   if (kind === 'email' && smtpConfigured()) {
-    const mail = { to: target, subject: 'Your Whisk & Quote verification code', text: `Your verification code is ${code}.\n\nIt expires in 5 minutes. Never share it with anyone. If you didn't ask for it, you can ignore this email.` };
+    const mail = { to: target, subject: 'Your Whisk and Quote verification code', text: `Your verification code is ${code}.\n\nIt expires in 5 minutes. Never share it with anyone. If you didn't ask for it, you can ignore this email.` };
     const which = emailProvider();
     return which === 'smtp' ? sendMail(mail) : sendViaApi(which, mail);
   }

@@ -206,7 +206,7 @@ export async function render() {
       if (!state.me) return go(`#/login?next=${encodeURIComponent(location.hash)}`);
       if (!r.opts.roles.includes(state.me.role)) { mount(h`<section class="page narrow"><h1>That page isn't for your account</h1><p>You're signed in as a ${state.me.role}. <a href="#/">Go to your home page</a>.</p></section>`); return; }
     }
-    document.title = `${r.opts.title || 'Custom cakes'} · ${state.config?.brand || 'Whisk & Quote'}`;
+    document.title = `${r.opts.title || 'Custom cakes'} · ${state.config?.brand || 'Whisk and Quote'}`;
     $('#app').setAttribute('aria-busy', 'true');
     try {
       const out = await r.handler({ params, query, isStale: () => token !== renderToken, onLeave: (fn) => { cleanup = fn; } });

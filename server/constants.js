@@ -1,5 +1,5 @@
 // Shared reference data. Served to the frontend through /api/config so both sides agree.
-export const BRAND = process.env.BRAND_NAME || 'Whisk & Quote';
+export const BRAND = process.env.BRAND_NAME || 'Whisk and Quote';
 
 export const CATEGORIES = [
   'Birthday', 'Wedding', 'Anniversary', 'Kids theme', 'Photo cake', 'Fondant / sculpted',
