@@ -37,6 +37,7 @@ p { margin: 0 0 1em; max-width: 68ch; }
 .bell .dot { position: absolute; top: -2px; right: -4px; background: var(--berry); color: #fff; font: 700 .65rem/1 var(--f-body); min-width: 16px; padding: 3px 4px; border-radius: 99px; text-align: center; }
 .foot { background: var(--ink); color: #D9C9D2; padding: 2rem 1rem; display: grid; gap: 1rem; margin-top: 3rem; font-size: .92rem; }
 .foot a { color: #F2E9EE; display: block; padding: .15rem 0; } .foot strong { font-family: var(--f-display); font-size: 1.1rem; color: #fff; } .foot .fine { font-size: .8rem; color: #B9A6B1; margin: 0; }
+.foot .legal { grid-column: 1 / -1; }
 @media (min-width: 760px) { .foot { grid-template-columns: 1.3fr 1fr 1.4fr; padding: 2.5rem max(1.5rem, calc((100vw - 1100px)/2)); } }
 
 /* Layout */
