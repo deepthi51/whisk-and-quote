@@ -1,5 +1,7 @@
 FROM node:22-slim
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 COPY . .
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data COOKIE_SECURE=true TRUST_PROXY=true
 VOLUME /data
