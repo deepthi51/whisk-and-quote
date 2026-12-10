@@ -1,8 +1,7 @@
 import { bindEmailCheck, otpHtml, bindOtp, otpValues } from '../ui.js';
+import { heroStory } from '../hero-story.js';
 import { h, raw, state, GET, POST, $, $$, go, mount, imgUrl, money, stars, demoBadge, fmtDate, ago, submitting, val, checked, homeFor, updateNav, toast, cap, esc } from '../core.js';
 
-const heroCake = `<svg class="cake" viewBox="0 0 300 300" aria-hidden="true"><ellipse cx="150" cy="268" rx="124" ry="16" fill="#2A1A24" opacity=".14"/><rect x="40" y="170" width="220" height="90" rx="16" fill="#B5214F"/><rect x="62" y="104" width="176" height="76" rx="14" fill="#F6E7B0"/><rect x="90" y="52" width="120" height="62" rx="12" fill="#E4EEDB" stroke="#3F6B49" stroke-width="3"/>
-<path d="M40 190q12 26 24 0t24 0 24 0 24 0 24 0 24 0 24 0 24 0 24 0" fill="#FFF" opacity=".9"/><circle cx="150" cy="40" r="11" fill="#B5214F"/><path d="M150 29c-1-10 7-16 15-16" stroke="#3F6B49" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="112" cy="140" r="6" fill="#B5214F"/><circle cx="150" cy="144" r="6" fill="#B5214F"/><circle cx="188" cy="140" r="6" fill="#B5214F"/></svg>`;
 
 function bakeryCard(b) {
   const imgs = b.images || [];
@@ -31,11 +30,8 @@ export function registerPublic(route) {
         <a class="btn" href="#/bakery/register">I bake cakes</a></div>
         <p class="small muted">Free for customers. Your phone number and address stay hidden until you book.</p>
       </div>
-      <div class="fan" aria-hidden="true">${raw(heroCake)}
-        <div class="qcard"><b>Quote from a home baker</b><span class="p">Illustration</span><br><small>Prices here are an example of the layout, not real quotes</small></div>
-        <div class="qcard"><b>Design can be made</b><span class="p">Price + delivery</span><br><small>Every quote shows the full total</small></div>
-        <div class="qcard"><b>Ready in 24 h</b><span class="p">Valid for 24 h</span><br><small>Pick on price, rating or timing</small></div>
-      </div></div></section>
+      ${raw(heroStory)}
+      </div></section>
     <section class="page"><div class="section"><h2>How it works</h2>
       <ol class="steps">
         <li><h3>Upload a photo</h3><p>Add a picture and a few details: flavour, size, date, area and budget.</p></li>
