@@ -211,3 +211,63 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .otp-boxes input.ok { border-color: var(--ok); background: var(--ok-t); } .otp-boxes input.bad { border-color: var(--bad); background: var(--bad-t); animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @media (prefers-reduced-motion: reduce) { .otp-boxes input.bad { animation: none; } }
+
+.story-fig .story * { transform-box:fill-box; transform-origin:center; }.story-fig .story text { font-family:system-ui,-apple-system,'Segoe UI',sans-serif; }.story-fig /* 24-second loop: four 6-second scenes that cross-fade. */
+  .scene { opacity:0; }.story-fig .s1 { animation:st-s1 24s linear infinite; }.story-fig .s2 { animation:st-s2 24s linear infinite; }.story-fig .s3 { animation:st-s3 24s linear infinite; }.story-fig .s4 { animation:st-s4 24s linear infinite; }
+  @keyframes st-s1 { 0%,23%{opacity:1} 25%,98%{opacity:0} 100%{opacity:1} }
+  @keyframes st-s2 { 0%,23%{opacity:0} 25%,48%{opacity:1} 50%,100%{opacity:0} }
+  @keyframes st-s3 { 0%,48%{opacity:0} 50%,73%{opacity:1} 75%,100%{opacity:0} }
+  @keyframes st-s4 { 0%,73%{opacity:0} 75%,98%{opacity:1} 100%{opacity:0} }
+
+  /* Scene 1: request and quote */
+  .hop1  { animation:st-hop1 24s ease-in-out infinite; }.story-fig .tap { transform-origin:0% 0%; animation:st-tap 24s ease-in-out infinite; }.story-fig .phone { animation:st-phone 24s cubic-bezier(.3,1.4,.5,1) infinite; }.story-fig .ring { animation:st-ring 24s ease-out infinite; }.story-fig .tag { animation:st-tag 24s ease-out infinite; }.story-fig .heart { animation:st-heart 24s ease-out infinite; }
+  @keyframes st-hop1  { 0%,9%{transform:translateY(0)} 10%{transform:translateY(-9px)} 11.5%{transform:translateY(0)} 12.5%{transform:translateY(-5px)} 14%,100%{transform:translateY(0)} }
+  @keyframes st-tap   { 0%,5%{transform:rotate(0)} 7%{transform:rotate(-12deg)} 9%,100%{transform:rotate(0)} }
+  @keyframes st-phone { 0%,1%{transform:translateY(190px) rotate(8deg)} 5%,22%{transform:translateY(-22px) rotate(0)} 24.5%,100%{transform:translateY(190px) rotate(8deg)} }
+  @keyframes st-ring  { 0%,6%{opacity:0;transform:scale(.6)} 8%{opacity:.8} 12%,100%{opacity:0;transform:scale(1.8)} }
+  @keyframes st-tag   { 0%,9%{opacity:0;transform:translateY(20px) scale(.4)} 12%{opacity:1;transform:translateY(-6px) scale(1.1)} 14%,22%{opacity:1;transform:translateY(-8px) scale(1)} 24.5%,100%{opacity:0} }
+  @keyframes st-heart { 0%,11%{opacity:0;transform:translateY(20px) scale(.3)} 14%{opacity:1;transform:translateY(-6px) scale(1.15)} 19%{opacity:1;transform:translateY(-18px)} 23%,100%{opacity:0;transform:translateY(-30px)} }
+
+  /* Scene 2: oven */
+  .tin    { animation:st-tin 24s ease-in-out infinite; }.story-fig .batter { transform-origin:50% 100%; animation:st-rise 24s ease-in-out infinite; }.story-fig .glow { animation:st-glow 1.6s ease-in-out infinite alternate; }.story-fig .steam { opacity:0; animation:st-steam 24s ease-out infinite; }.story-fig .steam.b { animation-delay:.5s; }.story-fig .steam.c { animation-delay:1s; }.story-fig .hand { transform-box:view-box; transform-origin:200px 92px; animation:st-hand 24s linear infinite; }.story-fig .ding { animation:st-ding 24s ease-out infinite; }.story-fig .hop2 { animation:st-hop2 24s ease-in-out infinite; }
+  @keyframes st-tin    { 0%,26%{transform:translate(-170px,40px)} 30%,100%{transform:translate(0,0)} }
+  @keyframes st-rise   { 0%,31%{transform:scale(1,.15)} 45%,100%{transform:scale(1,1)} }
+  @keyframes st-glow   { from{opacity:.45} to{opacity:.9} }
+  @keyframes st-steam  { 0%,36%{opacity:0;transform:translateY(0)} 40%{opacity:.85} 47%,100%{opacity:0;transform:translateY(-40px)} }
+  @keyframes st-hand   { 0%,30%{transform:rotate(0)} 45%,100%{transform:rotate(720deg)} }
+  @keyframes st-ding   { 0%,45%{opacity:0;transform:scale(.3)} 46.5%{opacity:1;transform:scale(1.15)} 48%,100%{opacity:1;transform:scale(1)} }
+  @keyframes st-hop2   { 0%,45%{transform:translateY(0)} 46%{transform:translateY(-12px)} 47.5%{transform:translateY(0)} 48.5%{transform:translateY(-8px)} 49.5%,100%{transform:translateY(0)} }
+
+  /* Scene 3: delivery */
+  .ride   { animation:st-ride 24s ease-in-out infinite; }.story-fig .bump { animation:st-bump .45s ease-in-out infinite alternate; }.story-fig .wheel { animation:st-spin .5s linear infinite; }.story-fig .dashes { animation:st-road .6s linear infinite; }.story-fig .cloud { animation:st-cloud 24s linear infinite; }
+  @keyframes st-ride  { 0%,50%{transform:translateX(-170px)} 73.5%,100%{transform:translateX(480px)} }
+  @keyframes st-bump  { from{transform:translateY(0)} to{transform:translateY(-3px)} }
+  @keyframes st-spin  { to{transform:rotate(360deg)} }
+  @keyframes st-road  { to{transform:translateX(-48px)} }
+  @keyframes st-cloud { 0%,50%{transform:translateX(0)} 75%,100%{transform:translateX(-50px)} }
+
+  /* Scene 4: event */
+  .lid     { opacity:0; animation:st-lid 24s ease-in-out infinite; }.story-fig .cake { transform-origin:50% 100%; animation:st-cake 24s ease-out infinite; }.story-fig .flame { animation:st-flame .35s ease-in-out infinite alternate; }.story-fig .cheer { animation:st-cheer 24s ease-in-out infinite; }.story-fig .armup { transform-origin:50% 100%; animation:st-armup 24s ease-in-out infinite; }.story-fig .balloon { animation:st-balloon 3s ease-in-out infinite alternate; }.story-fig .balloon.b { animation-delay:-1s; }.story-fig .balloon.c { animation-delay:-2s; }.story-fig .conf { animation:st-conf 2.2s linear infinite; }.story-fig .love { animation:st-love 3s ease-out infinite; }.story-fig .flag { animation:st-flag 2s ease-in-out infinite alternate; transform-origin:50% 0%; }
+  @keyframes st-lid    { 0%,78%{opacity:1;transform:none} 81.5%,100%{opacity:0;transform:translate(-30px,-46px) rotate(-28deg)} }
+  @keyframes st-cake   { 0%,80%{transform:scale(0)} 84%{transform:scale(1.1)} 86%,100%{transform:scale(1)} }
+  @keyframes st-flame  { from{transform:scale(1,1)} to{transform:scale(.8,1.2)} }
+  @keyframes st-cheer  { 0%,81%{transform:translateY(0)} 83%{transform:translateY(-11px)} 85%{transform:translateY(0)} 87%{transform:translateY(-11px)} 89%,100%{transform:translateY(0)} }
+  @keyframes st-armup  { 0%,81%{transform:rotate(0)} 83%,92%{transform:rotate(-8deg)} 96%,100%{transform:rotate(0)} }
+  @keyframes st-balloon{ from{transform:translateY(0)} to{transform:translateY(-8px)} }
+  @keyframes st-conf   { 0%{transform:translateY(-30px) rotate(0);opacity:1} 90%{opacity:1} 100%{transform:translateY(300px) rotate(300deg);opacity:0} }
+  @keyframes st-love   { 0%{opacity:0;transform:translateY(10px) scale(.4)} 30%{opacity:1} 100%{opacity:0;transform:translateY(-45px) scale(1)} }
+  @keyframes st-flag   { from{transform:rotate(-6deg)} to{transform:rotate(6deg)} }
+
+  /* Shared */
+  .blink { animation:st-blink 4.5s infinite; }
+  @keyframes st-blink { 0%,92%,100%{transform:scaleY(1)} 96%{transform:scaleY(.1)} }
+
+/* Hero story animation (illustration of the quote -> bake -> deliver -> celebrate flow) */
+.story-fig { margin: 0 auto; width: 100%; max-width: 460px; }
+.story-fig .story { width: 100%; height: auto; display: block; border-radius: 24px; box-shadow: var(--shadow); }
+.story-fig figcaption { font-size: .8rem; color: var(--ink-3); margin-top: .5rem; text-align: center; }
+@media (prefers-reduced-motion: reduce) {
+  .story-fig .story * { animation: none !important; }
+  .story-fig .s1, .story-fig .s2, .story-fig .s3 { display: none; } .story-fig .s4 { opacity: 1; }
+  .story-fig .lid { opacity: 0; } .story-fig .cake { transform: none; }
+}
