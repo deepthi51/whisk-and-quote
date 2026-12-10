@@ -39,6 +39,13 @@ Request formats were checked against a mock server only; none has been tried aga
 Without a sender, the code is only printed in the server window, and the sign-up page says sending isn't set up. For local testing, `OTP_DEV_ECHO=true` shows the code on the page: never use it for real customers.
 Other switches: `OTP_PHONE=false` / `OTP_EMAIL=false` remove that channel; `OTP_REQUIRED=false` turns verification off; set `OTP_SECRET` to a long random string in production.
 
+## WhatsApp alerts for bakers
+Bakers get a WhatsApp message when an admin approves their bakery and whenever a cake request matches them. It is **off** until both of these are set:
+```
+WHATSAPP_TOKEN=<permanent System User token>   WHATSAPP_PHONE_NUMBER_ID=<from WhatsApp > API Setup>
+```
+It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = bakery name) and `new_cake_request` (`{{1}}` = cake type, `{{2}}` = area, `{{3}}` = delivery date). Other names: `WHATSAPP_TEMPLATE_APPROVED`, `WHATSAPP_TEMPLATE_NEW_REQUEST`; language `WHATSAPP_TEMPLATE_LANG` (default `en`); `WHATSAPP_API_VERSION` (default `v23.0`); `WHATSAPP_ENABLED=false` turns it off. Messages never include customer details. A failed send is logged and never blocks approval or a request; the in-app notification is always created. Tested against a fake Meta server only, so send yourself a test first.
+
 ## Email address checking
 Only genuine emails are accepted. Always on: typo domains (gmial.com), throwaway domains and domains with no mail server are rejected, live on the form and again on the server. Optional paid mailbox check: `EMAIL_VERIFY_PROVIDER=kickbox` + `KICKBOX_API_KEY`, or `zerobounce` + `ZEROBOUNCE_API_KEY` (checked against mock servers only). `EMAIL_VERIFY=off` disables it; `EMAIL_VERIFY_STRICT=true` refuses sign-ups when the service is down.
 
