@@ -59,7 +59,7 @@ export function registerPublic(route) {
     const list = await GET('/api/bakeries?' + qs);
     return { html: h`<section class="page"><div class="page-head"><h1>Bakeries</h1></div>
       <form id="filter" class="row" style="margin-bottom:1.2rem" role="search"><label class="sr" for="q">Search bakeries</label><input id="q" type="text" name="q" placeholder="Search by name" value="${query.q || ''}" style="max-width:280px">
-        <label class="sr" for="cat">Category</label><select id="cat" name="category" style="max-width:220px"><option value="">All cake types</option>${state.config.categories.map((c) => h`<option ${query.category === c ? 'selected' : ''}>${c}</option>`)}</select>
+        <label class="sr" for="cat">Category</label><select id="cat" name="category" style="max-width:220px"><option value="">Cakes &amp; all bakes</option>${state.config.categories.map((c) => h`<option ${query.category === c ? 'selected' : ''}>${c}</option>`)}</select>
         <button class="btn dark sm" type="submit">Search</button></form>
       ${list.length ? h`<div class="grid g3">${list.map(bakeryCard)}</div>` : h`<div class="empty"><h2>No bakeries match yet</h2><p>Bakeries appear here once they've registered and been verified. Know a baker? Invite them to join.</p><a class="btn" href="#/bakery/register">Register a bakery</a></div>`}</section>`,
     setup: (app) => $('#filter', app).addEventListener('submit', (e) => { e.preventDefault(); const f = e.target; go(`#/bakeries?q=${encodeURIComponent(val(f, 'q'))}&category=${encodeURIComponent(val(f, 'category'))}`); }) };

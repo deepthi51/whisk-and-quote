@@ -1,4 +1,4 @@
-import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, STATUS_LABEL, showErrors, api } from '../core.js';
+import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, isItem, quoteSize, STATUS_LABEL, showErrors, api } from '../core.js';
 import { chips, options, uploaderHtml, initUploader, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -8,7 +8,8 @@ const EGG = { egg: 'With egg', eggless: 'Eggless', either: 'Egg or eggless' };
 const FUL = { delivery: 'Delivery', pickup: 'Pickup', either: 'Delivery or pickup' };
 
 /** Weight we can compare against a quotation (same rule the server uses: ~10 servings per kg). */
-const wantedWeight = (r) => r.weight_kg ?? (r.servings ? r.servings / 10 : null);
+const wantedWeight = (r) => (isItem(r.cake_type) ? null : r.weight_kg ?? (r.servings ? r.servings / 10 : null));
+const ITEM_ICON = { Cupcakes: '🧁', Brownies: '🍫', Cookies: '🍪', Pastries: '🥐', Donuts: '🍩', 'Jar cakes & desserts': '🍮', 'Dessert box / hamper': '🎁', 'Breads & buns': '🍞' };
 
 export function registerCustomer(route) {
   // ---------- Upload a custom cake request ----------
@@ -19,69 +20,117 @@ export function registerCustomer(route) {
     const maxDate = localDate(new Date(Date.now() + 180 * 86400_000));
     if (!cities.length) return { html: h`<section class="page narrow"><div class="empty"><h1>We’re not live anywhere yet</h1><p>No city has been opened for requests. Please check back soon.</p></div></section>` };
     const city = cities[0];
-    return { html: h`<section class="page narrow">
-      <h1>Get cake quotes</h1>
-      <p class="muted">Upload one photo and the details once. Matching bakeries reply with a price. You never have to message them one by one, and your phone number and address stay private until you book.</p>
+    const items = cfg.items || [];
+    const cakeTypes = cfg.categories.filter((c) => !items.includes(c));
+    const secHead = (n, title, sub) => h`<div class="sec-h"><span class="sec-n" aria-hidden="true">${n}</span><div><h2>${title}</h2>${sub ? h`<p class="muted small">${sub}</p>` : ''}</div></div>`;
+    return { html: h`<section class="page narrow req-form">
+      <h1>Get quotes from bakeries</h1>
+      <p class="lead-sm">Cakes, cupcakes, brownies and more. Just 3 quick steps, and bakeries near you send their best price.</p>
+      <ul class="trust" aria-label="Good to know"><li>✓ Free to use</li><li>✓ No phone calls</li><li>✓ No address needed to get prices</li></ul>
+      <nav class="stepper" aria-label="Form sections">
+        <a href="#sec-photo" data-step="photo"><i>1</i>Photo</a><a href="#sec-cake" data-step="cake"><i>2</i>What &amp; how much</a><a href="#sec-when" data-step="when"><i>3</i>When &amp; where</a>
+      </nav>
       <form id="f" novalidate>
         <p class="form-alert" hidden role="alert"></p>
-        <div class="card">
-          ${uploaderHtml('img', { label: 'Reference photo(s) of the cake you want', field: 'images', hint: 'Up to 5 photos. Screenshots from Instagram or Pinterest work well.' })}
+        <div class="card" id="sec-photo">
+          ${secHead(1, 'Show us what you want', 'A photo or screenshot is all bakeries need to see the design.')}
+          ${uploaderHtml('img', { label: 'Reference photo(s) of what you want', field: 'images', cta: 'Add a photo', hint: 'Up to 5 photos. Screenshots from Instagram or Pinterest work well.' })}
         </div>
-        <div class="card" style="margin-top:1rem">
-          <h2>The cake</h2>
-          <div class="two">
-            <label class="field"><span>Occasion / cake type</span><select name="cake_type" required>${options(cfg.categories, 'Birthday')}</select></label>
-            <label class="field"><span>Flavour</span><input type="text" name="flavor" list="flavors" required placeholder="e.g. Chocolate truffle" autocomplete="off"><datalist id="flavors">${cfg.flavors.map((f) => h`<option value="${f}">`)}</datalist></label>
-          </div>
-          <div class="two">
-            <label class="field" data-field="weight_kg"><span>Weight (kg)</span><input type="number" name="weight_kg" min="0.25" max="50" step="0.25" inputmode="decimal" placeholder="e.g. 2"><small class="hint">Enter the weight, the servings, or both.</small></label>
-            <label class="field"><span>Servings (people)</span><input type="number" name="servings" min="1" max="1000" inputmode="numeric" placeholder="e.g. 20"></label>
-          </div>
-          <div class="two">
-            <label class="field"><span>Shape</span><select name="shape">${options(cfg.shapes, '', 'No preference')}</select></label>
-            <fieldset class="field" data-field="egg_pref"><legend>Egg preference</legend>${chips('egg_pref', [['either', 'No preference'], ['egg', 'With egg'], ['eggless', 'Eggless']], ['either'], { radio: true })}</fieldset>
-          </div>
-          <label class="field"><span>Design requirements</span><textarea name="design_notes" maxlength="1500" placeholder="Colours, theme, text on the cake, toppers, number of tiers…"></textarea></label>
+        <div class="card" id="sec-cake">
+          ${secHead(2, 'What would you like, and how much?')}
+          <fieldset class="field" data-field="cake_type"><legend class="sr">Choose what you want</legend>
+            <div class="kinds">${[['cake', '🎂', 'Cake'], ...items.map((it) => [it, ITEM_ICON[it] || '🍰', it])].map(([v, icon, label]) => h`<label class="kind"><input type="radio" name="kind" value="${v}" ${v === 'cake' ? 'checked' : ''}><span><i aria-hidden="true">${icon}</i>${label}</span></label>`)}</div>
+          </fieldset>
+          <fieldset class="field" data-field="weight_kg" id="size-wrap"><legend>How big a cake?</legend>
+            <div class="quick" role="group" aria-label="Pick a size">${[['0.5', '½ kg · 4–5 people'], ['1', '1 kg · 8–10'], ['1.5', '1½ kg · 12–15'], ['2', '2 kg · 18–20'], ['3', '3 kg · 25–30']].map(([kg, l]) => h`<button type="button" class="qpick" data-kg="${kg}">${l}</button>`)}</div>
+            <label class="field" style="margin:.6rem 0 0"><span class="sub">Or type the weight (kg)</span><input type="number" name="weight_kg" min="0.25" max="50" step="0.25" inputmode="decimal" placeholder="e.g. 2"></label>
+          </fieldset>
+          <fieldset class="field" data-field="pieces" id="pcs-wrap" hidden><legend>How many pieces?</legend>
+            <div class="quick" role="group" aria-label="Pick a quantity">${[6, 12, 24, 50].map((n) => h`<button type="button" class="qpick" data-pcs="${n}">${n} pieces</button>`)}</div>
+            <label class="field" style="margin:.6rem 0 0"><span class="sub">Or type a number</span><input type="number" name="pieces" min="1" max="1000" inputmode="numeric" placeholder="e.g. 12"></label>
+          </fieldset>
         </div>
-        <div class="card" style="margin-top:1rem">
-          <h2>When and where</h2>
+        <div class="card" id="sec-when">
+          ${secHead(3, 'When and where do you need it?')}
           <div class="two">
-            <label class="field"><span>Required date</span><input type="date" name="delivery_date" min="${minDate}" max="${maxDate}" required><small class="hint">At least ${cfg.min_lead_hours} hours from now.</small></label>
-            <label class="field"><span>Required time</span><input type="time" name="delivery_time" value="17:00" required></label>
+            <label class="field"><span>Date needed</span><input type="date" name="delivery_date" min="${minDate}" max="${maxDate}" required><small class="hint">At least ${cfg.min_lead_hours} hours from now.</small></label>
+            <label class="field"><span>Your area</span><select name="area_id" id="area" required>${options(city.areas.map((a) => [a.id, a.name]), '', 'Choose your area')}</select><small class="hint">So we only ask bakeries near you.</small></label>
           </div>
-          <fieldset class="field" data-field="fulfilment"><legend>Delivery or pickup</legend>${chips('fulfilment', [['delivery', 'Delivery'], ['pickup', 'I’ll pick it up'], ['either', 'Either is fine']], ['delivery'], { radio: true })}</fieldset>
-          <div class="two">
-            <label class="field"><span>City</span><select name="city_id" required>${options(cities.map((c) => [c.id, c.name]), city.id)}</select></label>
-            <label class="field"><span>Area</span><select name="area_id" id="area" required>${options(city.areas.map((a) => [a.id, a.name]), '', 'Choose your area')}</select><small class="hint">Only bakeries that serve this area receive your request.</small></label>
+          <label class="field" ${cities.length > 1 ? '' : 'hidden'}><span>City</span><select name="city_id" required>${options(cities.map((c) => [c.id, c.name]), city.id)}</select></label>
+        </div>
+        <details class="card more" id="sec-extra">
+          <summary><span><b>Add more details</b> <em class="opt">optional</em></span><small class="muted">Flavour, egg or eggless, message on the cake, budget…</small></summary>
+          <div class="more-body">
+            <div class="two">
+              <label class="field" id="occ-wrap"><span>Occasion</span><select name="cake_type">${options(cakeTypes, 'Birthday')}</select></label>
+              <label class="field"><span>Flavour</span><input type="text" name="flavor" list="flavors" placeholder="e.g. Chocolate truffle" autocomplete="off"><datalist id="flavors">${cfg.flavors.map((fl) => h`<option value="${fl}">`)}</datalist></label>
+            </div>
+            <fieldset class="field" data-field="egg_pref"><legend>Egg or eggless?</legend>${chips('egg_pref', [['either', 'Either is fine'], ['egg', 'With egg'], ['eggless', 'Eggless']], ['either'], { radio: true })}</fieldset>
+            <div class="two">
+              <label class="field"><span>Time needed</span><input type="time" name="delivery_time" value="17:00"></label>
+              <label class="field" id="shape-wrap"><span>Shape</span><select name="shape">${options(cfg.shapes, '', 'No preference')}</select></label>
+            </div>
+            <fieldset class="field" data-field="fulfilment"><legend>Delivery or pickup?</legend>${chips('fulfilment', [['either', 'Either is fine'], ['delivery', '🛵 Deliver to me'], ['pickup', '🏪 I’ll pick it up']], ['either'], { radio: true })}</fieldset>
+            <label class="field"><span>Design details</span><textarea name="design_notes" maxlength="1500" placeholder="Colours, theme, message on the cake, toppers, packaging…"></textarea></label>
+            <label class="field"><span>Your budget (₹)</span><input type="number" name="budget" min="100" step="50" inputmode="numeric" placeholder="e.g. 2500"><small class="hint">A guide for bakeries, not a limit.</small></label>
+            <label class="field"><span>Anything else?</span><textarea name="notes" maxlength="1500" placeholder="Allergies, surprise timing…"></textarea></label>
           </div>
-          <label class="field" id="addr-wrap"><span>Full delivery address</span><textarea name="delivery_address" maxlength="300" placeholder="House / flat no., street, landmark" style="min-height:76px"></textarea><small class="hint">Not shared with bakeries until you book one.</small></label>
-        </div>
-        <div class="card" style="margin-top:1rem">
-          <h2>Budget &amp; extras</h2>
-          <label class="field"><span>Budget (₹), optional</span><input type="number" name="budget" min="100" step="50" inputmode="numeric" placeholder="e.g. 2500"><small class="hint">Helps bakeries quote realistically. It is a guide, not a cap.</small></label>
-          <label class="field"><span>Anything else?</span><textarea name="notes" maxlength="1500" placeholder="Allergies, delivery instructions, surprise timing…"></textarea></label>
-        </div>
-        <div class="sticky-sum"><span class="muted small">Free for you. Bakeries quote at no cost.</span><button class="btn primary" type="submit">Send to bakeries</button></div>
+        </details>
+        <p class="small private" style="margin:1rem 0 0">🔒 You’ll give your address and phone number only when you book a bakery.</p>
+        <div class="sticky-sum send-bar"><span class="small"><b id="done-count">0 of 3</b> <span class="muted">steps done · free, no obligation</span></span><button class="btn primary" type="submit">Send to bakeries</button></div>
       </form></section>`,
     setup: (app) => {
       const f = $('#f', app);
-      const up = initUploader(app, 'img', { max: 5 });
-      const fill = () => {
+      const up = initUploader(app, 'img', { max: 5, onChange: () => progress() });
+      f.elements.city_id.addEventListener('change', () => {
         const c = cities.find((x) => x.id === Number(f.elements.city_id.value));
         $('#area', app).innerHTML = options((c?.areas || []).map((a) => [a.id, a.name]), '', 'Choose your area').s;
+      });
+      // Cake vs other bakes: cakes are sized in kg, other items in pieces.
+      const kind = () => val(f, 'kind') || 'cake';
+      const swapKind = () => {
+        const cake = kind() === 'cake';
+        $('#occ-wrap', app).hidden = !cake; $('#size-wrap', app).hidden = !cake; $('#shape-wrap', app).hidden = !cake;
+        $('#pcs-wrap', app).hidden = cake;
+        progress();
       };
-      f.elements.city_id.addEventListener('change', fill);
-      const addr = () => { $('#addr-wrap', app).hidden = val(f, 'fulfilment') === 'pickup'; };
-      $$('[name=fulfilment]', f).forEach((r) => r.addEventListener('change', addr));
+      $$('[name=kind]', f).forEach((r) => r.addEventListener('change', swapKind));
+      // Quick picks fill the number boxes.
+      const quick = (attr, input) => {
+        const mark = () => $$(`.qpick[data-${attr}]`, f).forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset[attr]) === Number(input.value))));
+        $$(`.qpick[data-${attr}]`, f).forEach((b) => b.addEventListener('click', () => { input.value = b.dataset[attr]; mark(); progress(); }));
+        input.addEventListener('input', mark);
+      };
+      quick('kg', f.elements.weight_kg); quick('pcs', f.elements.pieces);
+      // Tick off each step in the step bar as it is filled in.
+      const done = {
+        photo: () => up.files().length > 0,
+        cake: () => (kind() === 'cake' ? val(f, 'weight_kg') !== '' : val(f, 'pieces') !== ''),
+        when: () => val(f, 'delivery_date') !== '' && val(f, 'area_id') !== '',
+      };
+      function progress() {
+        let n = 0;
+        for (const [k, fn] of Object.entries(done)) { const ok = fn(); if (ok) n++; $(`.stepper [data-step=${k}]`, app)?.classList.toggle('done', ok); }
+        $('#done-count', app).textContent = `${n} of 3`;
+      }
+      f.addEventListener('input', progress); f.addEventListener('change', progress);
+      // Highlight the step on screen, and scroll to a step when its tab is tapped.
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) $$('.stepper a', app).forEach((a) => a.classList.toggle('on', a.getAttribute('href') === `#${e.target.id}`)); }), { rootMargin: '-40% 0px -55% 0px' });
+        ['sec-photo', 'sec-cake', 'sec-when'].forEach((id) => io.observe($(`#${id}`, app)));
+      }
+      $$('.stepper a', app).forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); $(a.getAttribute('href'), app).scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         submitting(f, async () => {
           const num = (n) => (val(f, n) === '' ? null : Number(val(f, n)));
+          const cake = kind() === 'cake';
           const data = {
-            cake_type: val(f, 'cake_type'), flavor: val(f, 'flavor'), servings: num('servings'), weight_kg: num('weight_kg'),
-            shape: val(f, 'shape') || null, design_notes: val(f, 'design_notes') || null, egg_pref: val(f, 'egg_pref'),
-            fulfilment: val(f, 'fulfilment'), delivery_date: val(f, 'delivery_date'), delivery_time: val(f, 'delivery_time'),
-            city_id: num('city_id'), area_id: num('area_id'), delivery_address: val(f, 'delivery_address') || null,
+            cake_type: cake ? val(f, 'cake_type') : kind(), flavor: val(f, 'flavor').trim() || null,
+            servings: cake ? null : num('pieces'), weight_kg: cake ? num('weight_kg') : null,
+            shape: cake ? val(f, 'shape') || null : null, design_notes: val(f, 'design_notes') || null, egg_pref: val(f, 'egg_pref') || 'either',
+            fulfilment: val(f, 'fulfilment') || 'either', delivery_date: val(f, 'delivery_date'), delivery_time: val(f, 'delivery_time') || '17:00',
+            city_id: num('city_id'), area_id: num('area_id'), delivery_address: null,
             budget: num('budget'), notes: val(f, 'notes') || null,
           };
           const fd = new FormData();
@@ -92,7 +141,7 @@ export function registerCustomer(route) {
         });
       });
     } };
-  }, { roles: ['customer'], title: 'New cake request' });
+  }, { roles: ['customer'], title: 'New request' });
 
   // ---------- Request submission confirmation ----------
   route('/requests/:id/sent', async ({ params, query }) => {
@@ -103,7 +152,7 @@ export function registerCustomer(route) {
       <div class="card center" style="padding:2rem 1.2rem">
         <div style="font-size:2.6rem" aria-hidden="true">🎂</div>
         <h1 style="font-size:1.9rem">${n ? 'Your request is on its way' : 'Request saved'}</h1>
-        ${n ? h`<p style="margin-inline:auto">We sent it to <b>${n} ${n === 1 ? 'bakery' : 'bakeries'}</b> that serve ${r.area}, make ${r.cake_type.toLowerCase()} cakes and are free on ${fmtDate(r.delivery_date)}. Each one decides on its own whether to quote.</p>
+        ${n ? h`<p style="margin-inline:auto">We sent it to <b>${n} ${n === 1 ? 'bakery' : 'bakeries'}</b> that serve ${r.area}, make ${isItem(r.cake_type) ? r.cake_type.toLowerCase() : `${r.cake_type.toLowerCase()} cakes`} and are free on ${fmtDate(r.delivery_date)}. Each one decides on its own whether to quote.</p>
           <p class="muted" style="margin-inline:auto">Quotations usually start arriving within a few hours. We’ll notify you for each one, and you can compare them side by side. Quotes stay open until ${fmtDateTime(r.quotes_close_at)}.</p>`
     : h`<p style="margin-inline:auto">No registered bakery matches this request yet (area, date, egg preference or size). Your request stays open, and we’ll send it to bakeries that join or become available.</p>
           <p class="muted" style="margin-inline:auto">You can also try again later from the request page, or change your date or area with a new request.</p>`}
@@ -117,17 +166,32 @@ export function registerCustomer(route) {
     const [reqs, orders] = await Promise.all([GET('/api/requests'), GET('/api/orders')]);
     const live = orders.filter((o) => !['completed', 'cancelled'].includes(o.status) && o.status !== 'pending_booking');
     const pending = orders.filter((o) => o.status === 'pending_booking');
-    const reqRow = (r) => h`<a class="card req" href="#/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph"></div>`}
-      <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${statusBadge(r.status)}</div>
+    const reqRow = (r) => h`<a class="card req" href="#/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph" aria-hidden="true">🎂</div>`}
+      <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${r.order && r.order.status !== r.status ? statusBadge(r.order.status) : statusBadge(r.status)}</div>
         <div class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} · ${r.area}</div>
-        <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.status === 'open' ? h`<span class="badge ${r.quotes ? 'good' : ''}">${r.quotes} quotation${r.quotes === 1 ? '' : 's'} from ${r.matched} bakeries</span>${r.best_total ? h`<span class="meta">Lowest total ${money(r.best_total)}</span>` : ''}` : ''}${r.order ? h`<span class="badge">${STATUS_LABEL[r.order.status] || r.order.status}</span>` : ''}</div></div></a>`;
-    return { html: h`<section class="page mid">
-      <div class="page-head"><h1>My cakes</h1><a class="btn primary" href="#/request/new">New request</a></div>
-      ${pending.map((o) => h`<div class="note-box" style="margin-bottom:1rem"><b>Finish your booking with ${o.bakery_name}.</b> Your quotation is on hold until ${fmtDateTime(o.hold_expires_at)}. <a href="#/checkout/${o.id}">Continue booking</a></div>`)}
-      ${live.length ? h`<h2>Orders in progress</h2><div class="stack">${live.map((o) => h`<a class="card req" href="#/orders/${o.id}" style="grid-template-columns:1fr"><div class="row between"><h3>${o.bakery_name}</h3>${statusBadge(o.status)}</div><div class="meta">${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${money(o.total)} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'} ${demoBadge(o.is_demo)}</div></a>`)}</div>` : ''}
-      <h2 style="margin-top:1.6rem">My requests</h2>
-      ${reqs.length ? h`<div class="stack">${reqs.map(reqRow)}</div>` : h`<div class="empty"><h2>No requests yet</h2><p>Upload a photo of the cake you want and let bakeries come to you.</p><a class="btn primary" href="#/request/new">Get cake quotes</a></div>`}
-      ${orders.filter((o) => ['completed', 'cancelled'].includes(o.status)).length ? h`<h2 style="margin-top:1.6rem">Order history</h2><div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Bakery</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${orders.filter((o) => ['completed', 'cancelled'].includes(o.status)).map((o) => h`<tr><td>${fmtDate(o.delivery_date)}</td><td>${o.bakery_name}</td><td>${money(o.total)}</td><td>${statusBadge(o.status)}</td><td><a href="#/orders/${o.id}">${o.status === 'completed' && !o.reviewed ? 'Rate' : 'View'}</a></td></tr>`)}</tbody></table></div>` : ''}
+        <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.status === 'open' ? h`<span class="badge ${r.quotes ? 'good' : ''}">${r.quotes ? `${r.quotes} price${r.quotes === 1 ? '' : 's'} received` : `Waiting for prices from ${r.matched} ${r.matched === 1 ? 'bakery' : 'bakeries'}`}</span>${r.best_total ? h`<span class="meta">Lowest ${money(r.best_total)}</span>` : ''}` : ''}</div>
+        <span class="go">${r.status === 'open' && r.quotes ? 'Compare prices →' : 'View details →'}</span></div></a>`;
+    const history = orders.filter((o) => ['completed', 'cancelled'].includes(o.status));
+    const first = (state.me?.name || '').trim().split(/\s+/)[0];
+    const welcome = h`<div class="welcome">
+        <div class="welcome-art" aria-hidden="true">🎂</div>
+        <h2>Let’s get your first quote</h2>
+        <p>Cakes, cupcakes, brownies, cookies and more. It takes about a minute.</p>
+        <ol class="mini-steps">
+          <li><b>Upload a photo</b><span>of the cake or bake you like</span></li>
+          <li><b>Bakeries send prices</b><span>usually within a few hours</span></li>
+          <li><b>Compare and book</b><span>pick the one you like best</span></li>
+        </ol>
+        <a class="btn primary big" href="#/request/new">Get my first quote</a>
+        <p class="small muted" style="margin:.8rem auto 0">Free to use. Your phone number stays private until you book.</p>
+      </div>`;
+    const count = (n) => h`<span class="count-pill">${n}</span>`;
+    return { html: h`<section class="page mid cust-dash">
+      <div class="page-head"><div><h1>${first ? `Hi ${first} 👋` : 'My cakes'}</h1><p class="muted" style="margin:0">${reqs.length ? 'Here’s how your cake requests are going.' : 'Welcome to Whisk and Quote.'}</p></div>${reqs.length ? h`<a class="btn primary" href="#/request/new">+ New cake request</a>` : ''}</div>
+      ${pending.map((o) => h`<div class="note-box action" style="margin-bottom:1rem"><div><b>Finish your booking with ${o.bakery_name}.</b> Your price is on hold until ${fmtDateTime(o.hold_expires_at)}.</div><a class="btn primary sm" href="#/checkout/${o.id}">Continue booking</a></div>`)}
+      ${live.length ? h`<h2 class="sec-title">Orders in progress ${count(live.length)}</h2><div class="stack">${live.map((o) => h`<a class="card req" href="#/orders/${o.id}" style="grid-template-columns:1fr"><div class="row between"><h3>${o.bakery_name}</h3>${statusBadge(o.status)}</div><div class="meta">${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${money(o.total)} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'} ${demoBadge(o.is_demo)}</div><span class="go">Track order →</span></a>`)}</div>` : ''}
+      ${reqs.length ? h`<h2 class="sec-title">My requests ${count(reqs.length)}</h2><div class="stack">${reqs.map(reqRow)}</div>` : welcome}
+      ${history.length ? h`<h2 class="sec-title">Order history ${count(history.length)}</h2><div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Bakery</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${history.map((o) => h`<tr><td>${fmtDate(o.delivery_date)}</td><td>${o.bakery_name}</td><td>${money(o.total)}</td><td>${statusBadge(o.status)}</td><td><a href="#/orders/${o.id}">${o.status === 'completed' && !o.reviewed ? 'Rate' : 'View'}</a></td></tr>`)}</tbody></table></div>` : ''}
     </section>` };
   }, { roles: ['customer'], title: 'My cakes' });
 
@@ -158,10 +222,10 @@ export function registerCustomer(route) {
 
     const sizeCheck = (q) => {
       const r = d.request; const w = wantedWeight(r);
-      const flavorOk = q.confirmed_flavor.toLowerCase() === r.flavor.toLowerCase();
-      const sizeOk = w == null || Math.abs(q.confirmed_weight_kg - w) < 0.01;
-      return h`${q.confirmed_flavor}, ${q.confirmed_weight_kg} kg${q.confirmed_servings ? ` (${q.confirmed_servings} servings)` : ''}
-        ${flavorOk && sizeOk ? h`<br><small class="muted">Matches your request</small>` : h`<br><small class="mismatch">You asked for ${r.flavor}${w != null ? `, ${w} kg` : ''}</small>`}`;
+      const flavorOk = r.flavor === 'Any flavour' || q.confirmed_flavor.toLowerCase() === r.flavor.toLowerCase();
+      const sizeOk = isItem(r.cake_type) ? !r.servings || q.confirmed_servings === r.servings : w == null || Math.abs(q.confirmed_weight_kg - w) < 0.01;
+      return h`${quoteSize(q, r.cake_type)}
+        ${flavorOk && sizeOk ? h`<br><small class="muted">Matches your request</small>` : h`<br><small class="mismatch">You asked for ${r.flavor}${isItem(r.cake_type) ? (r.servings ? `, ${r.servings} pieces` : '') : w != null ? `, ${w} kg` : ''}</small>`}`;
     };
     const feas = (q) => (q.feasibility === 'yes' ? h`<span class="badge good">Can make this design</span>` : h`<span class="badge warn">With changes</span>`);
     const fulfil = (q) => [q.offers_delivery && 'Delivery', q.offers_pickup && 'Pickup'].filter(Boolean).join(' & ');

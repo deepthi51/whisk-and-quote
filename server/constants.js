@@ -1,10 +1,17 @@
 // Shared reference data. Served to the frontend through /api/config so both sides agree.
 export const BRAND = process.env.BRAND_NAME || 'Whisk and Quote';
 
-export const CATEGORIES = [
+// Cake occasions/styles. A request for a cake uses one of these as its type.
+export const CAKE_CATEGORIES = [
   'Birthday', 'Wedding', 'Anniversary', 'Kids theme', 'Photo cake', 'Fondant / sculpted',
   'Baby shower', 'Corporate', 'Cupcakes / dessert table', 'Other',
 ];
+// Other baked goods customers can ask for. These are counted in pieces, not kg.
+export const BAKED_ITEMS = [
+  'Cupcakes', 'Brownies', 'Cookies', 'Pastries', 'Donuts', 'Jar cakes & desserts', 'Dessert box / hamper', 'Breads & buns',
+];
+export const CATEGORIES = [...CAKE_CATEGORIES, ...BAKED_ITEMS];
+export const isBakedItem = (type) => BAKED_ITEMS.includes(type);
 export const FLAVORS = [
   'Chocolate truffle', 'Black forest', 'Red velvet', 'Vanilla', 'Butterscotch', 'Pineapple',
   'Fresh fruit', 'Strawberry', 'Mango', 'Coffee / mocha', 'Biscoff / lotus', 'Cheesecake', 'Other / custom',

@@ -1,4 +1,5 @@
 import { all, get, run, now, settingNum } from './db.js';
+import { isBakedItem } from './constants.js';
 
 export const j = (s, fallback = []) => { try { return JSON.parse(s); } catch { return fallback; } };
 
@@ -52,4 +53,5 @@ export function ratingBreakdown(bakeryId) {
 }
 
 export const money = (n) => '₹' + Number(n).toLocaleString('en-IN');
-export const effectiveWeight = (req) => req.weight_kg ?? (req.servings ? Math.max(0.5, req.servings / 10) : null);
+// Baked items (brownies, cookies…) are ordered in pieces, so they have no comparable cake weight.
+export const effectiveWeight = (req) => (isBakedItem(req.cake_type) ? null : req.weight_kg ?? (req.servings ? Math.max(0.5, req.servings / 10) : null));
