@@ -202,6 +202,7 @@ export function mount(html, setup) {
 export async function render() {
   const token = ++renderToken;
   if (cleanup) { cleanup(); cleanup = null; }
+  markActiveNav();
   const [pathPart, qs] = (location.hash.slice(1) || '/').split('?');
   const query = Object.fromEntries(new URLSearchParams(qs || ''));
   for (const r of routes) {
@@ -233,6 +234,26 @@ export async function render() {
 export function homeFor(role) {
   return role === 'bakery' ? '#/bakery/dashboard' : role === 'admin' ? '#/admin' : '#/dashboard';
 }
+// Highlights the menu link for the page being shown. Pages inside a section (a bakery's profile, a request,
+// an order) highlight that section's link too.
+const NAV_SECTIONS = {
+  '#/dashboard': ['#/dashboard', '#/requests/', '#/orders/', '#/checkout/'],
+  '#/bakeries': ['#/bakeries'],
+  '#/reviews': ['#/reviews'],
+  '#/request/new': ['#/request/new'],
+  '#/bakery/dashboard': ['#/bakery/dashboard', '#/bakery/requests/', '#/orders/'],
+  '#/bakery/register': ['#/bakery/register'],
+  '#/admin': ['#/admin'],
+  '#/login': ['#/login', '#/register'],
+};
+export function markActiveNav() {
+  const here = (location.hash || '#/').split('?')[0];
+  document.querySelectorAll('#nav-links a, .foot a').forEach((a) => {
+    const href = a.getAttribute('href') || '';
+    const on = (NAV_SECTIONS[href] || [href]).some((p) => (p.endsWith('/') ? here.startsWith(p) : here === p || here.startsWith(p + '/')));
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
 export function updateNav() {
   const me = state.me;
   const nav = $('#nav-links');
@@ -246,6 +267,7 @@ export function updateNav() {
   nav.innerHTML = links.s + (me ? h`<button class="bell" id="bell" aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="dot" id="bell-n" hidden></span></button><span class="who">${me.name.split(' ')[0]}</span><button class="btn ghost sm" id="logout">Sign out</button>`.s : '');
   $('#logout')?.addEventListener('click', async () => { await POST('/api/auth/logout'); state.me = null; state.bakery = null; updateNav(); go('#/'); toast('You’re signed out.'); });
   $('#bell')?.addEventListener('click', toggleNotifications);
+  markActiveNav();
   pollNotifications();
 }
 let pollTimer;

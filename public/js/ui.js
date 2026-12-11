@@ -12,7 +12,7 @@ export const options = (list, selected, blank) => h`${blank ? h`<option value=""
 })}`;
 
 export function tabs(items, active) {
-  return h`<nav class="tabs" aria-label="Section">${items.map(([href, label, count]) => h`<a href="${href}" ${href === active ? 'aria-current="page"' : ''}>${label}${count ? h`<span class="count">${count}</span>` : ''}</a>`)}</nav>`;
+  return h`<nav class="tabs" aria-label="Section">${items.map(([href, label, count]) => h`<a href="${href}" aria-current="${href === active ? 'page' : 'false'}">${label}${count ? h`<span class="count">${count}</span>` : ''}</a>`)}</nav>`;
 }
 
 // ---- Photo / file uploader ----
@@ -195,11 +195,11 @@ export function bindEmailCheck(root) {
 
 // ---- Searchable area box: type to filter the list; an area that isn't listed can be typed in ----
 export function areaPickerHtml(cityId) {
-  return h`<div class="field combo" data-field="area_id"><span id="area-l">Your area</span>
-    <input type="text" id="area-q" placeholder="Start typing, e.g. Kondapur" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="area-list" aria-labelledby="area-l" data-city="${cityId}">
+  return h`<div class="field combo" data-field="area_id"><span id="area-l">Your nearest area</span>
+    <div class="combo-box"><input type="text" id="area-q" placeholder="Type your area or the nearest one, e.g. Kondapur" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="area-list" aria-labelledby="area-l" data-city="${cityId}">
     <input type="hidden" name="area_id" value=""><input type="hidden" name="area_name" value="">
-    <ul id="area-list" class="combo-list" role="listbox" hidden></ul>
-    <small class="hint" id="area-hint">So we only ask bakeries near you.</small></div>`;
+    <ul id="area-list" class="combo-list" role="listbox" hidden></ul></div>
+    <small class="hint" id="area-hint">Choose your area, or the nearest one on the list, so we ask bakeries close to you.</small></div>`;
 }
 export function bindAreaPicker(root, { onChange } = {}) {
   const q = $('#area-q', root); const list = $('#area-list', root); const hint = $('#area-hint', root);
@@ -209,7 +209,7 @@ export function bindAreaPicker(root, { onChange } = {}) {
   const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   let opts = []; let active = -1;
   const setHint = () => {
-    hint.textContent = nameIn.value ? `“${nameIn.value}” isn’t on our list yet, so we’ll ask bakeries across the city.` : 'So we only ask bakeries near you.';
+    hint.textContent = nameIn.value ? `“${nameIn.value}” isn’t on our list yet, so we’ll ask bakeries across the city.` : 'Choose your area, or the nearest one on the list, so we ask bakeries close to you.';
     hint.classList.toggle('private', !!nameIn.value);
   };
   const close = () => { list.hidden = true; q.setAttribute('aria-expanded', 'false'); active = -1; };
@@ -226,7 +226,7 @@ export function bindAreaPicker(root, { onChange } = {}) {
     const typed = q.value.trim();
     if (typed.length >= 2 && !areas().some((a) => norm(a.name) === t)) opts.push({ id: null, name: typed, typed: true });
     list.innerHTML = opts.length
-      ? opts.map((o, i) => h`<li role="option" id="area-o${i}" data-i="${i}" class="${o.typed ? 'typed' : ''}" aria-selected="${i === active}">${o.typed ? h`<b>＋ Use “${o.name}”</b><small>My area isn’t on the list</small>` : o.name}</li>`).join('')
+      ? opts.map((o, i) => h`<li role="option" id="area-o${i}" data-i="${i}" class="${o.typed ? 'typed' : ''}" aria-selected="${i === active}">${o.typed ? h`<b>＋ Use “${o.name}”</b><small>My area isn’t on the list and nothing nearby is</small>` : o.name}</li>`).join('')
       : h`<li class="none">Type your area name</li>`.s;
     list.hidden = false; q.setAttribute('aria-expanded', 'true');
   };
