@@ -367,3 +367,38 @@ test('admin overview, settings (commission off during pilot), city expansion', a
   assert.equal((await ctx.admin.post(`/api/admin/users/${users.data[0].id}/status`, { status: 'suspended' })).status, 200);
   assert.equal((await new Client().post('/api/auth/login', { email: 'other@test.example', password: 'Passw0rdTest' })).status, 403);
 });
+
+test('other bakes: a brownies request needs only photo, quantity, date and area; quoted in pieces', async () => {
+  // Bakery 1 adds brownies to what it makes (with a 1 kg minimum cake size, which must not apply to pieces).
+  const bc = ctx.b[0];
+  const { password, accept_terms, email, ...profile } = bakeryPayload(1, { categories: ['Birthday', 'Anniversary', 'Brownies'], min_weight_kg: 1 });
+  const upd = await bc.call('PUT', '/api/bakery/me', profile);
+  assert.equal(upd.status, 200, JSON.stringify(upd.data));
+
+  // Minimal request: no flavour, no address, pieces instead of weight.
+  const fd = new FormData();
+  fd.append('data', JSON.stringify({ cake_type: 'Brownies', servings: 12, egg_pref: 'either', fulfilment: 'either', delivery_date: futureDate(6), delivery_time: '17:00', city_id: ctx.cityId, area_id: ctx.areaA }));
+  fd.append('images', new Blob([PNG], { type: 'image/png' }), 'ref.png');
+  const res = await ctx.cust.call('POST', '/api/requests', fd);
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  assert.equal(res.data.matched, 1, 'only the bakery that makes brownies gets it');
+  const reqId = res.data.id;
+  assert.equal((await ctx.cust.get(`/api/requests/${reqId}`)).data.request.flavor, 'Any flavour');
+
+  // A request with no quantity is refused with a "pieces" message.
+  const fd2 = new FormData();
+  fd2.append('data', JSON.stringify({ cake_type: 'Brownies', egg_pref: 'either', fulfilment: 'either', delivery_date: futureDate(6), delivery_time: '17:00', city_id: ctx.cityId, area_id: ctx.areaA }));
+  fd2.append('images', new Blob([PNG], { type: 'image/png' }), 'ref.png');
+  const bad = await ctx.cust.call('POST', '/api/requests', fd2);
+  assert.equal(bad.status, 400);
+  assert.ok(JSON.stringify(bad.data).includes('pieces'));
+
+  // The bakery quotes in pieces; no weight needed (and its 1 kg minimum cake size does not apply).
+  const quote = { feasibility: 'yes', breakdown: [{ label: 'Brownies', amount: 600 }], delivery_charge: 0, confirmed_flavor: 'Walnut',
+    confirmed_servings: 12, prep_hours: 24, offers_delivery: true, offers_pickup: true, validity_hours: 24 };
+  assert.equal((await bc.post(`/api/bakery/requests/${reqId}/quote`, { ...quote, confirmed_servings: null })).status, 400);
+  const q = await bc.post(`/api/bakery/requests/${reqId}/quote`, quote);
+  assert.equal(q.status, 200, JSON.stringify(q.data));
+  const cmp = await ctx.cust.get(`/api/requests/${reqId}`);
+  assert.equal(cmp.data.quotes[0].confirmed_servings, 12);
+});

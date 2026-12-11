@@ -6,6 +6,7 @@ import { bakeryProfileSchema, checkBakeryProfile, quoteSchema } from '../schemas
 import { saveUpload, deleteFile } from '../files.js';
 import { j, notify, addHours } from '../util.js';
 import { requestForBakery, quoteView, areaNames } from '../views.js';
+import { isBakedItem } from '../constants.js';
 
 function recipientFor(req) {
   const rec = get('SELECT * FROM request_recipients WHERE request_id = ? AND bakery_id = ?', req.params.id, req.bakery.id);
@@ -195,7 +196,12 @@ export default function (app) {
     if (request.fulfilment === 'pickup' && !d.offers_pickup) f.offers_pickup = 'The customer plans to pick this order up.';
     const hoursLeft = (new Date(request.delivery_ts).getTime() - Date.now()) / 3600_000;
     if (d.prep_hours > hoursLeft) f.prep_hours = 'Preparation time is longer than the time left before the required date.';
-    if (d.confirmed_weight_kg < req.bakery.min_weight_kg) f.confirmed_weight_kg = `Your minimum cake size is ${req.bakery.min_weight_kg} kg.`;
+    if (isBakedItem(request.cake_type)) {
+      // Brownies, cookies… are quoted in pieces; weight is not used.
+      d.confirmed_weight_kg = 0;
+      if (!d.confirmed_servings) f.confirmed_servings = 'Enter how many pieces you will make.';
+    } else if (d.confirmed_weight_kg == null) f.confirmed_weight_kg = 'Enter the cake weight.';
+    else if (d.confirmed_weight_kg < req.bakery.min_weight_kg) f.confirmed_weight_kg = `Your minimum cake size is ${req.bakery.min_weight_kg} kg.`;
     const cakePrice = d.breakdown.reduce((s, x) => s + x.amount, 0);
     if (cakePrice <= 0) f.breakdown = 'The total cake price must be more than zero.';
     const first = Object.keys(f)[0];
