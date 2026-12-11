@@ -342,7 +342,8 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 
 /* ---- Searchable area box ---- */
 .combo { position: relative; }
-.combo-list { position: absolute; left: 0; right: 0; top: calc(100% - 1.2rem); z-index: 20; list-style: none; margin: 0; padding: .3rem; background: #fff; border: 1.5px solid var(--berry); border-radius: var(--r-sm); box-shadow: 0 14px 30px -12px rgba(42,26,36,.35); max-height: 280px; overflow-y: auto; }
+.combo-box { position: relative; }
+.combo-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; list-style: none; margin: 0; padding: .3rem; background: #fff; border: 1.5px solid var(--berry); border-radius: var(--r-sm); box-shadow: 0 14px 30px -12px rgba(42,26,36,.35); max-height: 280px; overflow-y: auto; }
 .combo-list li { padding: .6rem .7rem; border-radius: 7px; cursor: pointer; }
 .combo-list li:hover, .combo-list li[aria-selected=true] { background: var(--berry-t); color: var(--berry-d); }
 .combo-list li:active { background: #F2C9D7; }
@@ -388,3 +389,14 @@ button.link:hover { color: var(--berry); } button.link:active { color: var(--ink
 .star-input label:active { transform: scale(1.15); }
 .note:active { background: var(--berry-t); }
 @media (prefers-reduced-motion: reduce) { .btn:active, .chip:active span, .qpick:active, .kind:active span, .card.req:active, a.card:active, .bell:hover { transform: none; } }
+
+/* ---- Show which page you are on: the current menu link and tab stay highlighted ---- */
+.nav a:not(.btn)[aria-current=page] { background: var(--berry); color: #fff; text-decoration: none; }
+.nav a:not(.btn)[aria-current=page]:hover { background: var(--berry-d); color: #fff; text-decoration: none; }
+.nav { gap: .35rem .3rem; }
+.nav a:not(.btn) { border-radius: 99px; padding: .35rem .8rem; }
+.nav a:not(.btn):hover { background: rgba(255,255,255,.12); text-decoration: none; }
+.nav .btn[aria-current=page] { box-shadow: 0 0 0 2px var(--butter); }
+.foot a[aria-current=page] { color: var(--butter); font-weight: 600; }
+.tabs a[aria-current=page] { color: var(--berry-d); border-color: var(--berry); background: var(--berry-t); border-radius: 8px 8px 0 0; }
+.tabs a[aria-current=page]:hover { color: var(--berry-d); }
