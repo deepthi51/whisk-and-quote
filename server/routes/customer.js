@@ -5,7 +5,7 @@ import { requireRole } from '../auth.js';
 import { requestSchema } from '../schemas.js';
 import { sniff, saveUpload, deleteFile } from '../files.js';
 import { distribute } from '../matching.js';
-import { deliveryTs, hoursFromNow, notify, bakeryStats, effectiveWeight, j } from '../util.js';
+import { deliveryTs, hoursFromNow, notify, notifyAdmins, bakeryStats, effectiveWeight, j } from '../util.js';
 import { bakeryPublic, requestImages, quoteView, orderSummary } from '../views.js';
 import { releaseHold, cancelConfirmed } from '../orders.js';
 import { isBakedItem } from '../constants.js';
@@ -40,8 +40,17 @@ export default function (app) {
 
     const fieldErr = {};
     if (d.servings == null && d.weight_kg == null) fieldErr[isBakedItem(d.cake_type) ? 'pieces' : 'weight_kg'] = isBakedItem(d.cake_type) ? 'Enter how many pieces you need.' : 'Enter the cake weight or the number of servings.';
-    const area = get('SELECT * FROM areas WHERE id = ? AND city_id = ? AND active = 1', d.area_id, d.city_id);
-    if (!area) fieldErr.area_id = 'Please choose your area from the list.';
+    let area = d.area_id ? get('SELECT * FROM areas WHERE id = ? AND city_id = ? AND active = 1', d.area_id, d.city_id) : null;
+    let newArea = null;
+    if (!area && !d.area_id && d.area_name && get('SELECT 1 FROM cities WHERE id = ? AND active = 1', d.city_id)) {
+      // The customer typed an area that is not in our list. Reuse a same-named area if we have one; otherwise
+      // record it switched off (so it doesn't appear in lists until an admin checks it). Requests from areas
+      // that are not on the list go to bakeries across the whole city (see matching.js).
+      const name = d.area_name.replace(/\s+/g, ' ').trim();
+      area = get('SELECT * FROM areas WHERE city_id = ? AND lower(name) = lower(?)', d.city_id, name);
+      if (!area && name.length >= 2) { newArea = name; area = { id: null, name }; }
+    }
+    if (!area) fieldErr.area_id = 'Please choose your area, or type it if it isn’t listed.';
     // The address is optional here: customers give it when they book a bakery (checkout asks for it).
     if (!d.flavor) d.flavor = 'Any flavour';
     const ts = deliveryTs(d.delivery_date, d.delivery_time);
@@ -68,16 +77,18 @@ export default function (app) {
     } catch (e) { saved.forEach(deleteFile); throw e; }
 
     const id = tx(() => {
+      const areaId = newArea ? run('INSERT INTO areas(city_id, name, active) VALUES (?,?,0)', d.city_id, newArea).id : area.id;
       const row = run(
         `INSERT INTO cake_requests(customer_id, city_id, area_id, cake_type, flavor, servings, weight_kg, shape, design_notes,
            egg_pref, fulfilment, delivery_date, delivery_time, delivery_ts, delivery_address, budget, notes, status,
            quotes_close_at, is_demo, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?)`,
-        req.user.id, d.city_id, d.area_id, d.cake_type, d.flavor, d.servings, d.weight_kg, d.shape, d.design_notes,
+        req.user.id, d.city_id, areaId, d.cake_type, d.flavor, d.servings, d.weight_kg, d.shape, d.design_notes,
         d.egg_pref, d.fulfilment, d.delivery_date, d.delivery_time, ts, d.fulfilment === 'pickup' ? null : d.delivery_address,
         d.budget, d.notes, new Date(close).toISOString(), process.env.DEMO_MODE === 'true' && req.user.email.endsWith('@demo.invalid') ? 1 : 0, now());
       saved.forEach((fid, i) => run('INSERT INTO request_images(request_id, file_id, position) VALUES (?,?,?)', row.id, fid, i));
       return row.id;
     });
+    if (newArea) notifyAdmins('area_new', 'A customer typed a new area', `"${newArea}" isn’t on the area list. The request went to bakeries across the city. Turn the area on in Cities if it’s real.`, '#/admin/cities');
 
     const matched = distribute(id);
     if (process.env.DEMO_MODE === 'true') (await import('../demo.js')).scheduleDemoQuotes(id);

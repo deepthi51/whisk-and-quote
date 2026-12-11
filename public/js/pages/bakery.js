@@ -29,7 +29,7 @@ function profileFields(b = {}) {
         <label class="field"><span>Your address</span><textarea name="address" maxlength="300" style="min-height:76px" required>${b.address || ''}</textarea><small class="hint">Home addresses are never shown publicly. Shop addresses are.</small></label>
       </div>
       <label class="checkline" data-field="serves_all_city"><input type="checkbox" name="serves_all_city" ${b.serves_all_city ? 'checked' : ''}><span>I can serve the whole city</span></label>
-      <div class="field" id="area-box" data-field="area_ids"><span>Areas you deliver to</span><div class="chips-holder">${areaChips(cityId, b.area_ids || [])}</div></div>
+      <div class="field" id="area-box" data-field="area_ids"><span>Areas you deliver to</span><input type="search" class="chip-search" placeholder="Search areas, e.g. Kondapur" aria-label="Search areas" data-chip-filter="#area-box .chips-holder"><div class="chips-holder area-chips">${areaChips(cityId, b.area_ids || [])}</div></div>
     </div>
     <div class="form-sec"><h2>What you make</h2>
       <fieldset class="field" data-field="categories"><legend>What you make <small class="hint" style="display:inline">cakes and other bakes</small></legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>

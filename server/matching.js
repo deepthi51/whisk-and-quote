@@ -8,12 +8,15 @@ const BUSY_STATUSES = "('confirmed','preparing','ready','out_for_delivery','deli
 
 /** Returns every approved bakery that passes all hard requirements, with a relevance score. */
 export function findMatches(request) {
+  // An area that isn't switched on (one a customer typed because it wasn't listed) has no bakeries yet,
+  // so the request goes to bakeries across the whole city; each can still decline.
+  const listed = get('SELECT active FROM areas WHERE id = ?', request.area_id)?.active === 1;
   const candidates = all(
     `SELECT b.* FROM bakeries b JOIN users u ON u.id = b.user_id
       WHERE b.status = 'approved' AND u.status = 'active' AND b.accepting_requests = 1
         AND b.city_id = ?
-        AND (b.serves_all_city = 1 OR EXISTS (SELECT 1 FROM bakery_areas ba WHERE ba.bakery_id = b.id AND ba.area_id = ?))`,
-    request.city_id, request.area_id);
+        AND (? = 0 OR b.serves_all_city = 1 OR EXISTS (SELECT 1 FROM bakery_areas ba WHERE ba.bakery_id = b.id AND ba.area_id = ?))`,
+    request.city_id, listed ? 1 : 0, request.area_id);
 
   const weight = effectiveWeight(request);
   const hoursUntil = (new Date(request.delivery_ts).getTime() - Date.now()) / 3600_000;

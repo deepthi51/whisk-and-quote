@@ -1,5 +1,5 @@
 import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, isItem, quoteSize, STATUS_LABEL, showErrors, api } from '../core.js';
-import { chips, options, uploaderHtml, initUploader, imgs } from '../ui.js';
+import { chips, options, uploaderHtml, initUploader, imgs, areaPickerHtml, bindAreaPicker } from '../ui.js';
 import { zoom } from './public.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -54,7 +54,7 @@ export function registerCustomer(route) {
           ${secHead(3, 'When and where do you need it?')}
           <div class="two">
             <label class="field"><span>Date needed</span><input type="date" name="delivery_date" min="${minDate}" max="${maxDate}" required><small class="hint">At least ${cfg.min_lead_hours} hours from now.</small></label>
-            <label class="field"><span>Your area</span><select name="area_id" id="area" required>${options(city.areas.map((a) => [a.id, a.name]), '', 'Choose your area')}</select><small class="hint">So we only ask bakeries near you.</small></label>
+            ${areaPickerHtml(city.id)}
           </div>
           <label class="field" ${cities.length > 1 ? '' : 'hidden'}><span>City</span><select name="city_id" required>${options(cities.map((c) => [c.id, c.name]), city.id)}</select></label>
         </div>
@@ -82,10 +82,8 @@ export function registerCustomer(route) {
     setup: (app) => {
       const f = $('#f', app);
       const up = initUploader(app, 'img', { max: 5, onChange: () => progress() });
-      f.elements.city_id.addEventListener('change', () => {
-        const c = cities.find((x) => x.id === Number(f.elements.city_id.value));
-        $('#area', app).innerHTML = options((c?.areas || []).map((a) => [a.id, a.name]), '', 'Choose your area').s;
-      });
+      const picker = bindAreaPicker(app, { onChange: () => progress() });
+      f.elements.city_id.addEventListener('change', () => { picker.setCity(f.elements.city_id.value); progress(); });
       // Cake vs other bakes: cakes are sized in kg, other items in pieces.
       const kind = () => val(f, 'kind') || 'cake';
       const swapKind = () => {
@@ -106,7 +104,7 @@ export function registerCustomer(route) {
       const done = {
         photo: () => up.files().length > 0,
         cake: () => (kind() === 'cake' ? val(f, 'weight_kg') !== '' : val(f, 'pieces') !== ''),
-        when: () => val(f, 'delivery_date') !== '' && val(f, 'area_id') !== '',
+        when: () => val(f, 'delivery_date') !== '' && (val(f, 'area_id') !== '' || val(f, 'area_name') !== ''),
       };
       function progress() {
         let n = 0;
@@ -130,7 +128,7 @@ export function registerCustomer(route) {
             servings: cake ? null : num('pieces'), weight_kg: cake ? num('weight_kg') : null,
             shape: cake ? val(f, 'shape') || null : null, design_notes: val(f, 'design_notes') || null, egg_pref: val(f, 'egg_pref') || 'either',
             fulfilment: val(f, 'fulfilment') || 'either', delivery_date: val(f, 'delivery_date'), delivery_time: val(f, 'delivery_time') || '17:00',
-            city_id: num('city_id'), area_id: num('area_id'), delivery_address: null,
+            city_id: num('city_id'), area_id: num('area_id'), area_name: val(f, 'area_name') || null, delivery_address: null,
             budget: num('budget'), notes: val(f, 'notes') || null,
           };
           const fd = new FormData();

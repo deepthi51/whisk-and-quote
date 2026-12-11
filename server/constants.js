@@ -16,6 +16,25 @@ export const FLAVORS = [
   'Chocolate truffle', 'Black forest', 'Red velvet', 'Vanilla', 'Butterscotch', 'Pineapple',
   'Fresh fruit', 'Strawberry', 'Mango', 'Coffee / mocha', 'Biscoff / lotus', 'Cheesecake', 'Other / custom',
 ];
+// Neighbourhoods offered for Hyderabad. Added on start-up if missing; admins can turn any off or add more.
+export const HYDERABAD_AREAS = [
+  'A S Rao Nagar', 'Abids', 'Adikmet', 'Afzal Gunj', 'Alkapuri', 'Alwal', 'Amberpet', 'Ameerpet', 'Attapur', 'Azamabad',
+  'Bachupally', 'Badangpet', 'Bahadurpura', 'Balanagar', 'Banjara Hills', 'Barkatpura', 'Begum Bazaar', 'Begumpet',
+  'BHEL', 'Bholakpur', 'Boduppal', 'Bolarum', 'Borabanda', 'Bowenpally', 'Chaderghat', 'Champapet', 'Chanda Nagar',
+  'Chandrayangutta', 'Charminar', 'Chikkadpally', 'Chintal', 'Dilsukhnagar', 'Domalguda', 'Dundigal', 'ECIL', 'Erragadda',
+  'Financial District', 'Gachibowli', 'Gajularamaram', 'Gandipet', 'Ghatkesar', 'Golconda', 'Gopanpally', 'Gowlidoddi',
+  'Habsiguda', 'Hafeezpet', 'Hayathnagar', 'Himayatnagar', 'Hitech City', 'Hydernagar', 'Hyderguda', 'Jeedimetla',
+  'Jubilee Hills', 'Kachiguda', 'Kakaguda', 'Kapra', 'Karkhana', 'Karmanghat', 'Khairatabad', 'Kokapet', 'Kompally',
+  'Kondapur', 'Kothaguda', 'Kothapet', 'KPHB Colony', 'Kukatpally', 'Lakdikapul', 'Langar Houz', 'LB Nagar', 'Lingampally',
+  'Lothkunta', 'Madhapur', 'Madinaguda', 'Malakpet', 'Malkajgiri', 'Mallapur', 'Manikonda', 'Marredpally', 'Masab Tank',
+  'Medchal', 'Meerpet', 'Mehdipatnam', 'Miyapur', 'Moosapet', 'Moti Nagar', 'Moula Ali', 'Musheerabad', 'Nacharam',
+  'Nagole', 'Nallagandla', 'Nampally', 'Nanakramguda', 'Narayanguda', 'Narsingi', 'Neknampur', 'Neredmet', 'Nizampet',
+  'Old Bowenpally', 'Padmarao Nagar', 'Panjagutta', 'Paradise', 'Patancheru', 'Peerzadiguda', 'Pragathi Nagar',
+  'Puppalaguda', 'Quthbullapur', 'Rajendranagar', 'Ramanthapur', 'Ramnagar', 'RC Puram', 'Sainikpuri', 'Saidabad',
+  'Sanath Nagar', 'Santosh Nagar', 'Saroor Nagar', 'Secunderabad', 'Serilingampally', 'Shaikpet', 'Shamirpet',
+  'Shamshabad', 'Somajiguda', 'SR Nagar', 'Suchitra', 'Sun City', 'Tarnaka', 'Tellapur', 'Tirumalagiri', 'Tolichowki', 'Trimulgherry', 'Uppal', 'Vanasthalipuram', 'Vidyanagar', 'West Marredpally',
+  'Yapral', 'Yousufguda',
+];
 export const SHAPES = ['Round', 'Square', 'Heart', 'Rectangle', 'Tiered', 'Number / letter', 'Custom shape'];
 export const EGG_PREFS = ['egg', 'eggless', 'either'];
 export const FULFILMENT = ['delivery', 'pickup', 'either'];

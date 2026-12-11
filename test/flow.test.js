@@ -402,3 +402,34 @@ test('other bakes: a brownies request needs only photo, quantity, date and area;
   const cmp = await ctx.cust.get(`/api/requests/${reqId}`);
   assert.equal(cmp.data.quotes[0].confirmed_servings, 12);
 });
+
+test('areas: a customer can type an area that is not listed; it goes to bakeries across the city', async () => {
+  const send = async (extra) => {
+    const fd = new FormData();
+    fd.append('data', JSON.stringify({ cake_type: 'Birthday', weight_kg: 1, egg_pref: 'either', fulfilment: 'either', delivery_date: futureDate(7), delivery_time: '17:00', city_id: ctx.cityId, ...extra }));
+    fd.append('images', new Blob([PNG], { type: 'image/png' }), 'ref.png');
+    return ctx.cust.call('POST', '/api/requests', fd);
+  };
+  // Neither a listed area nor a typed one: refused.
+  assert.equal((await send({})).status, 400);
+
+  const res = await send({ area_name: '  Sunshine   Valley Colony ' });
+  assert.equal(res.status, 200, JSON.stringify(res.data));
+  // Bakery 3 only serves area B, but an unlisted area reaches bakeries across the city.
+  assert.equal((await ctx.b[2].get(`/api/bakery/requests/${res.data.id}`)).status, 200);
+  const r = await ctx.cust.get(`/api/requests/${res.data.id}`);
+  assert.equal(r.data.request.area, 'Sunshine Valley Colony');
+  // The typed area is saved switched off, so it is not offered in the public list until an admin turns it on.
+  const cfg = await new Client().get('/api/config');
+  assert.ok(!cfg.data.cities.find((c) => c.id === ctx.cityId).areas.some((a) => a.name === 'Sunshine Valley Colony'));
+  const cities = await ctx.admin.get('/api/admin/cities');
+  assert.ok(cities.data.find((c) => c.id === ctx.cityId).areas.some((a) => a.name === 'Sunshine Valley Colony' && !a.active));
+  const notes = await ctx.admin.get('/api/notifications');
+  assert.ok(JSON.stringify(notes.data).includes('Sunshine Valley Colony'));
+
+  // Typing a listed area's name (any capitals) uses that area, and does not create a copy.
+  const listed = cfg.data.cities.find((c) => c.id === ctx.cityId).areas.find((a) => a.id === ctx.areaA);
+  const res2 = await send({ area_name: listed.name.toUpperCase() });
+  assert.equal(res2.status, 200);
+  assert.equal((await ctx.cust.get(`/api/requests/${res2.data.id}`)).data.request.area_id, ctx.areaA);
+});

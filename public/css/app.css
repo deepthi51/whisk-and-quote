@@ -339,3 +339,52 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 .more-body { padding: 1rem 1.2rem .2rem; }
 .req-form p.private { color: var(--pista-d); font-weight: 500; }
 @media (max-width: 480px) { .kinds { grid-template-columns: repeat(3, 1fr); } .kind span { min-height: 78px; font-size: .76rem; } }
+
+/* ---- Searchable area box ---- */
+.combo { position: relative; }
+.combo-list { position: absolute; left: 0; right: 0; top: calc(100% - 1.2rem); z-index: 20; list-style: none; margin: 0; padding: .3rem; background: #fff; border: 1.5px solid var(--berry); border-radius: var(--r-sm); box-shadow: 0 14px 30px -12px rgba(42,26,36,.35); max-height: 280px; overflow-y: auto; }
+.combo-list li { padding: .6rem .7rem; border-radius: 7px; cursor: pointer; }
+.combo-list li:hover, .combo-list li[aria-selected=true] { background: var(--berry-t); color: var(--berry-d); }
+.combo-list li:active { background: #F2C9D7; }
+.combo-list li.typed { border-top: 1px solid var(--line); margin-top: .2rem; } .combo-list li.typed b { display: block; color: var(--berry-d); } .combo-list li.typed small { color: var(--ink-3); }
+.combo-list li.none { color: var(--ink-3); cursor: default; }
+.hint.private { color: var(--pista-d); font-weight: 500; }
+.chip-search { margin-bottom: .55rem; }
+input[type=search] { width: 100%; font: inherit; color: var(--ink); background: #fff; border: 1.5px solid #CFC3CB; border-radius: var(--r-sm); padding: .55rem .8rem; min-height: 42px; }
+.area-chips { max-height: 260px; overflow-y: auto; padding: .2rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+
+/* ---- Every button and tappable thing changes colour on hover and when pressed ---- */
+.btn, .chip span, .qpick, .kind span, .seg button, .tabs a, .nav a, .bell, .foot a, button.link, .drop, .stepper a, .thumb button, .card.req, a.card { transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, transform .08s; }
+.btn:hover { background: var(--berry-t); border-color: var(--berry); color: var(--berry-d); }
+.btn:active { background: #F2C9D7; border-color: var(--berry-d); color: var(--berry-d); transform: translateY(1px) scale(.98); }
+.btn.primary:hover { background: var(--berry-d); border-color: var(--berry-d); color: #fff; box-shadow: 0 6px 16px -6px rgba(181,33,79,.6); }
+.btn.primary:active { background: #6A1230; border-color: #6A1230; color: #fff; box-shadow: none; }
+.btn.dark:hover { background: var(--berry); border-color: var(--berry); color: #fff; }
+.btn.dark:active { background: var(--berry-d); border-color: var(--berry-d); color: #fff; }
+.btn.ghost:hover { background: var(--berry-t); border-color: var(--berry); }
+.btn.danger:hover { background: #7f1013; border-color: #7f1013; color: #fff; } .btn.danger:active { background: #5c0b0e; color: #fff; }
+.nav .btn.ghost:hover { background: var(--berry); border-color: var(--berry); color: #fff; }
+.nav .btn.ghost:active { background: var(--berry-d); color: #fff; }
+.nav a:not(.btn):active { color: var(--butter); }
+.btn[disabled]:hover, .btn[disabled]:active { background: inherit; transform: none; box-shadow: none; }
+.btn.primary[disabled]:hover { background: var(--berry); }
+.chip:hover span { border-color: var(--berry); background: var(--berry-t); }
+.chip input:checked + span:hover { background: var(--berry-d); border-color: var(--berry-d); color: #fff; }
+.chip:active span { transform: scale(.97); background: #F2C9D7; }
+.chip input:checked + span { background: var(--berry); border-color: var(--berry); color: #fff; }
+.qpick:hover { background: var(--berry-t); color: var(--berry-d); } .qpick:active { background: #F2C9D7; transform: scale(.97); }
+.qpick[aria-pressed=true]:hover { background: var(--berry-d); color: #fff; }
+.kind:hover span { background: var(--berry-t); } .kind:active span { background: #F2C9D7; transform: scale(.97); }
+.seg button:hover { background: var(--berry-t); color: var(--berry-d); } .seg button[aria-pressed=true]:hover { background: var(--berry-d); color: #fff; }
+.tabs a:hover { background: var(--berry-t); border-radius: 8px 8px 0 0; } .tabs a:active { background: #F2C9D7; }
+.bell:hover { color: var(--butter); transform: scale(1.1); } .bell:active { transform: scale(.95); }
+.foot a:hover { color: var(--butter); } .foot a:active { color: #fff; }
+button.link:hover { color: var(--berry); } button.link:active { color: var(--ink); }
+.drop:active { background: #F2C9D7; }
+.stepper a:hover { background: var(--berry-t); } .stepper a:active { background: #F2C9D7; }
+.thumb button:hover { background: var(--berry); } .thumb button:active { background: var(--berry-d); }
+.card.req:hover, a.card:hover { border-color: var(--berry); box-shadow: 0 0 0 2px var(--berry-t), var(--shadow); }
+.card.req:active, a.card:active { background: #FDF6F8; transform: scale(.995); }
+.star-input label:active { transform: scale(1.15); }
+.note:active { background: var(--berry-t); }
+@media (prefers-reduced-motion: reduce) { .btn:active, .chip:active span, .qpick:active, .kind:active span, .card.req:active, a.card:active, .bell:hover { transform: none; } }
