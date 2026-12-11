@@ -1,5 +1,5 @@
 // Booking & checkout, order tracking, reviews and ratings, issue reporting.
-import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, STATUS_LABEL, sizeText } from '../core.js';
+import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
 import { chips, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -75,7 +75,7 @@ export function registerOrders(route) {
         <p class="row" style="margin-top:.8rem"><button class="btn ghost sm" type="button" id="release">Cancel and release this quotation</button></p>
       </form>
       <aside class="stack"><div class="card"><h3>${b.name} ${demoBadge(b.is_demo)}</h3>
-        <dl class="kv"><dt>Cake</dt><dd>${q.confirmed_flavor}, ${q.confirmed_weight_kg} kg</dd><dt>For</dt><dd>${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)}</dd><dt>Design</dt><dd>${q.feasibility === 'yes' ? 'Can make as shown' : 'With changes'}</dd></dl>
+        <dl class="kv"><dt>${isItem(r.cake_type) ? 'Order' : 'Cake'}</dt><dd>${quoteSize(q, r.cake_type)}</dd><dt>For</dt><dd>${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)}</dd><dt>Design</dt><dd>${q.feasibility === 'yes' ? 'Can make as shown' : 'With changes'}</dd></dl>
         ${q.design_note ? h`<p class="small"><b>Design note:</b> ${q.design_note}</p>` : ''}
         <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}<tr id="drow"><td>Delivery</td><td id="dch">${money(q.delivery_charge)}</td></tr><tr class="sum"><td>Total payable</td><td id="tot2">${money(o.total)}</td></tr></table>
         <p class="small muted">Booking confirms your order with the bakery. You can still cancel from the order page while it’s being prepared.</p></div></aside></div></section>`,
@@ -145,7 +145,7 @@ export function registerOrders(route) {
       </div>
       <aside class="stack">
         <div class="card"><h3>Order</h3>${r.images.length ? imgs(r.images.slice(0, 3), 'refs') : ''}
-          <dl class="kv" style="margin-top:.8rem"><dt>Cake</dt><dd>${q.confirmed_flavor}, ${q.confirmed_weight_kg} kg${q.confirmed_servings ? ` (${q.confirmed_servings} servings)` : ''}</dd>${r.shape ? h`<dt>Shape</dt><dd>${r.shape}</dd>` : ''}<dt>Design</dt><dd>${q.feasibility === 'yes' ? 'As shown' : 'With changes'}</dd></dl>
+          <dl class="kv" style="margin-top:.8rem"><dt>${isItem(r.cake_type) ? r.cake_type : 'Cake'}</dt><dd>${quoteSize(q, r.cake_type)}</dd>${r.shape ? h`<dt>Shape</dt><dd>${r.shape}</dd>` : ''}<dt>Design</dt><dd>${q.feasibility === 'yes' ? 'As shown' : 'With changes'}</dd></dl>
           ${q.design_note ? h`<p class="small"><b>Design note:</b> ${q.design_note}</p>` : ''}${r.design_notes ? h`<p class="small"><b>Requested:</b> ${r.design_notes}</p>` : ''}
           <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${o.delivery_charge ? h`<tr><td>Delivery</td><td>${money(o.delivery_charge)}</td></tr>` : ''}<tr class="sum"><td>Total</td><td>${money(o.total)}</td></tr></table>
           <p class="small muted">${o.payment_method === 'online' ? (o.payment_status === 'paid' ? 'Paid online.' : 'Online payment pending.') : 'Pay the bakery at delivery or pickup.'}${o.payment_status === 'refund_due' ? ' A refund is due and our team will arrange it.' : ''}</p></div>

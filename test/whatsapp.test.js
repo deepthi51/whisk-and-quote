@@ -169,7 +169,7 @@ test('only matching bakers get a new-request message, without customer details',
   assert.equal(m.to, '919876543211');
   assert.equal(m.template.name, 'new_cake_request');
   const area = (await new Client().get('/api/config')).data.cities[0].areas[0].name;
-  assert.deepEqual(m.template.components[0].parameters.map((p) => p.text), ['Birthday', area, date]);
+  assert.deepEqual(m.template.components[0].parameters.map((p) => p.text), ['Birthday cake', area, date]);
   const raw = JSON.stringify(m);
   for (const secret of ['Asha', '9876511111', 'Lotus', 'asha@test.example']) assert.ok(!raw.includes(secret), `must not leak ${secret}`);
 });

@@ -30,7 +30,7 @@ export const bakeryProfileSchema = {
   serves_all_city: r.bool(),
   area_ids: r.list('Serviceable areas', r.int('Area', { min: 1 }), { max: 100 }),
   description: r.str('About your bakery', { required: false, max: 1000, multiline: true }),
-  categories: r.list('Cake categories', r.oneOf('Category', CATEGORIES), { max: 12 }),
+  categories: r.list('What you make', r.oneOf('Category', CATEGORIES), { max: CATEGORIES.length }),
   flavors: r.list('Flavours', r.str('Flavour', { max: 40 }), { max: 25 }),
   offers_egg: r.bool(),
   offers_eggless: r.bool(),
@@ -53,14 +53,14 @@ export function checkBakeryProfile(p) {
   if (!p.offers_egg && !p.offers_eggless) fields.offers_egg = 'Choose egg, eggless, or both.';
   if (!p.offers_delivery && !p.offers_pickup) fields.offers_delivery = 'Offer delivery, pickup, or both.';
   if (!p.serves_all_city && !p.area_ids.length) fields.area_ids = 'Select at least one area you serve (or the whole city).';
-  if (!p.categories.length) fields.categories = 'Select at least one cake category you make.';
+  if (!p.categories.length) fields.categories = 'Select at least one thing you make.';
   const first = Object.keys(fields)[0];
   return first ? { message: fields[first], fields } : null;
 }
 
 export const requestSchema = {
-  cake_type: r.oneOf('Cake type', CATEGORIES),
-  flavor: r.str('Flavour', { max: 60 }),
+  cake_type: r.oneOf('What you want', CATEGORIES),
+  flavor: r.str('Flavour', { required: false, max: 60 }),
   servings: r.int('Servings', { min: 1, max: 1000, required: false }),
   weight_kg: r.num('Weight', { min: 0.25, max: 50, required: false }),
   shape: r.str('Shape', { required: false, max: 40 }),
@@ -88,7 +88,7 @@ export const quoteSchema = {
   }, { min: 1, max: 12 }),
   delivery_charge: r.int('Delivery charge', { min: 0, max: 10000, required: false }),
   confirmed_flavor: r.str('Confirmed flavour', { max: 60 }),
-  confirmed_weight_kg: r.num('Confirmed weight', { min: 0.25, max: 50 }),
+  confirmed_weight_kg: r.num('Confirmed weight', { min: 0.25, max: 50, required: false }),
   confirmed_servings: r.int('Servings', { min: 1, max: 1000, required: false }),
   prep_hours: r.int('Preparation time (hours)', { min: 1, max: 720 }),
   offers_delivery: r.bool(),

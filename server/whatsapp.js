@@ -6,13 +6,15 @@
 //   WHATSAPP_TEMPLATE_APPROVED     template sent when an admin approves a bakery     (default: bakery_approved)
 //                                    body variables: {{1}} bakery name
 //   WHATSAPP_TEMPLATE_NEW_REQUEST  template sent when a cake request matches a bakery (default: new_cake_request)
-//                                    body variables: {{1}} cake type, {{2}} area, {{3}} delivery date
+//                                    body variables: {{1}} item ("Birthday cake", "Cupcakes"), {{2}} area, {{3}} delivery date
 //   WHATSAPP_TEMPLATE_LANG         language code the templates were approved in      (default: en)
 //   WHATSAPP_API_VERSION           Graph API version                                  (default: v23.0)
 //   WHATSAPP_API_URL               only for tests: replaces https://graph.facebook.com
 //
 // Alerts never carry customer names, phones or addresses. Sending is fire-and-forget: a WhatsApp failure is
 // logged and never blocks approving a bakery or posting a request (the in-app notification is still created).
+
+import { isBakedItem } from './constants.js';
 
 export const whatsappConfigured = () =>
   process.env.WHATSAPP_ENABLED !== 'false' && !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -65,7 +67,7 @@ export function alertNewRequest(bakery, request, areaName) {
   if (!whatsappConfigured() || bakery.is_demo || request.is_demo) return;
   fire(`request ${request.id} to bakery ${bakery.id}`,
     sendTemplate(bakery.phone, process.env.WHATSAPP_TEMPLATE_NEW_REQUEST || 'new_cake_request',
-      [request.cake_type, areaName, request.delivery_date]));
+      [isBakedItem(request.cake_type) ? request.cake_type : `${request.cake_type} cake`, areaName, request.delivery_date]));
 }
 
 export const whatsappStartupReport = () =>

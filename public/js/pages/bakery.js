@@ -1,12 +1,12 @@
 // Bakery side: registration, dashboard (requests, orders, earnings, profile, availability) and quoting.
-import { ApiError, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, STATUS_LABEL } from '../core.js';
+import { ApiError, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, isItem, STATUS_LABEL } from '../core.js';
 import { bindEmailCheck, otpHtml, bindOtp, otpValues, chips, options, tabs, uploaderHtml, initUploader, hoursHtml, readHours, areaChips, bindCityAreas, csvList, statusNote, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
 const EGG = { egg: 'With egg', eggless: 'Eggless', either: 'Egg or eggless' };
 const FUL = { delivery: 'Delivery', pickup: 'Pickup', either: 'Delivery or pickup' };
 const num = (f, n) => (val(f, n) === '' ? null : Number(val(f, n)));
-const wantedWeight = (r) => r.weight_kg ?? (r.servings ? r.servings / 10 : null);
+const wantedWeight = (r) => (isItem(r.cake_type) ? null : r.weight_kg ?? (r.servings ? r.servings / 10 : null));
 
 /** Shared by registration and the profile tab. */
 function profileFields(b = {}) {
@@ -32,7 +32,7 @@ function profileFields(b = {}) {
       <div class="field" id="area-box" data-field="area_ids"><span>Areas you deliver to</span><div class="chips-holder">${areaChips(cityId, b.area_ids || [])}</div></div>
     </div>
     <div class="form-sec"><h2>What you make</h2>
-      <fieldset class="field" data-field="categories"><legend>Cake categories</legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
+      <fieldset class="field" data-field="categories"><legend>What you make <small class="hint" style="display:inline">cakes and other bakes</small></legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
       <fieldset class="field" data-field="flavors"><legend>Flavours</legend>${chips('flavors', cfg.flavors, knownFlavors)}
         <input type="text" name="other_flavors" value="${otherFlavors}" placeholder="Other flavours, separated by commas" style="margin-top:.5rem" aria-label="Other flavours"></fieldset>
       <fieldset class="field" data-field="offers_egg"><legend>Egg options</legend>
@@ -224,7 +224,7 @@ export function registerBakery(route) {
     const open = (d.bucket === 'new' || d.bucket === 'quoted') && approved;
     const w = wantedWeight(r);
     const baseW = Math.max(w ?? d.defaults.min_weight_kg, d.defaults.min_weight_kg);
-    const lines = q?.breakdown?.length ? q.breakdown : [{ label: 'Cake', amount: '' }];
+    const lines = q?.breakdown?.length ? q.breakdown : [{ label: isItem(r.cake_type) ? r.cake_type : 'Cake', amount: '' }];
     const line = (l) => h`<div class="line"><label class="sr">Item</label><input type="text" data-l="label" value="${l.label}" maxlength="60" placeholder="e.g. Cake, fondant work"><label class="sr">Amount in rupees</label><input type="number" data-l="amount" value="${l.amount}" min="0" step="10" inputmode="numeric" placeholder="₹"><button class="btn ghost sm" type="button" data-rm-line aria-label="Remove line">×</button></div>`;
     const bucketMsg = {
       booked: h`<div class="note-box" style="background:var(--ok-t);border-color:#B7DFC3;color:var(--ok)"><b>The customer booked your quotation.</b> ${d.order ? h`<a href="#/orders/${d.order.id}">Open the order</a>` : ''}</div>`,
@@ -250,9 +250,9 @@ export function registerBakery(route) {
         <p class="muted small">This is a final price the customer can accept. Be sure you can make it.</p>
         <fieldset class="field" data-field="feasibility"><legend>Can you make this design?</legend>${chips('feasibility', [['yes', 'Yes, as shown'], ['with_changes', 'Yes, with changes']], [q?.feasibility || 'yes'], { radio: true })}</fieldset>
         <label class="field" id="dn-wrap" data-field="design_note"><span>What would you change? <small class="hint" style="display:inline">(required if with changes)</small></span><textarea name="design_note" maxlength="600" style="min-height:70px">${q?.design_note || ''}</textarea></label>
-        <div class="two"><label class="field"><span>Flavour you’ll make</span><input type="text" name="confirmed_flavor" value="${q?.confirmed_flavor || r.flavor}" maxlength="60" required></label>
-          <label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${q?.confirmed_weight_kg ?? baseW}" inputmode="decimal" required></label></div>
-        <label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? Math.round(baseW * 10)}" inputmode="numeric"></label>
+        <div class="two"><label class="field"><span>Flavour you’ll make</span><input type="text" name="confirmed_flavor" value="${q?.confirmed_flavor || (r.flavor === 'Any flavour' ? '' : r.flavor)}" maxlength="60" required></label>
+          ${isItem(r.cake_type) ? h`<label class="field"><span>Number of pieces</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? ''}" inputmode="numeric" required></label>` : h`<label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${q?.confirmed_weight_kg ?? baseW}" inputmode="decimal" required></label>`}</div>
+        ${isItem(r.cake_type) ? '' : h`<label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? Math.round(baseW * 10)}" inputmode="numeric"></label>`}
         <div class="field" data-field="breakdown"><span>Price breakdown</span><div class="price-lines" id="lines">${lines.map(line)}</div><button class="btn ghost sm" type="button" id="add-line">+ Add a line</button></div>
         <div class="two"><label class="field" data-field="delivery_charge"><span>Delivery charge (₹)</span><input type="number" name="delivery_charge" min="0" step="10" value="${q?.delivery_charge ?? 0}" inputmode="numeric"></label>
           <label class="field"><span>Preparation time (hours)</span><input type="number" name="prep_hours" min="1" max="720" value="${q?.prep_hours ?? d.defaults.lead_time_hours}" inputmode="numeric" required></label></div>

@@ -8,6 +8,7 @@ import { distribute } from '../matching.js';
 import { deliveryTs, hoursFromNow, notify, bakeryStats, effectiveWeight, j } from '../util.js';
 import { bakeryPublic, requestImages, quoteView, orderSummary } from '../views.js';
 import { releaseHold, cancelConfirmed } from '../orders.js';
+import { isBakedItem } from '../constants.js';
 
 function ownRequest(req) {
   const row = get('SELECT * FROM cake_requests WHERE id = ?', req.params.id);
@@ -38,10 +39,11 @@ export default function (app) {
     const d = validate(requestSchema, raw);
 
     const fieldErr = {};
-    if (d.servings == null && d.weight_kg == null) fieldErr.weight_kg = 'Enter the cake weight or the number of servings.';
+    if (d.servings == null && d.weight_kg == null) fieldErr[isBakedItem(d.cake_type) ? 'pieces' : 'weight_kg'] = isBakedItem(d.cake_type) ? 'Enter how many pieces you need.' : 'Enter the cake weight or the number of servings.';
     const area = get('SELECT * FROM areas WHERE id = ? AND city_id = ? AND active = 1', d.area_id, d.city_id);
-    if (!area) fieldErr.area_id = 'Please choose a delivery area from the list.';
-    if (d.fulfilment !== 'pickup' && !d.delivery_address) fieldErr.delivery_address = 'Please enter the delivery address.';
+    if (!area) fieldErr.area_id = 'Please choose your area from the list.';
+    // The address is optional here: customers give it when they book a bakery (checkout asks for it).
+    if (!d.flavor) d.flavor = 'Any flavour';
     const ts = deliveryTs(d.delivery_date, d.delivery_time);
     const minLead = settingNum('min_lead_hours');
     const hoursAhead = (new Date(ts).getTime() - Date.now()) / 3600_000;

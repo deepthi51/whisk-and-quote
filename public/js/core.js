@@ -77,8 +77,15 @@ export const statusBadge = (s, label) => h`<span class="badge st-${s}">${label |
 export const stars = (n, size = '') => h`<span class="stars ${size}" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map((i) => h`<span class="${i <= Math.round(n) ? 'on' : ''}" aria-hidden="true">★</span>`)}</span>`;
 export const demoBadge = (x) => (x ? h`<span class="badge demo" title="Sample data shown in demonstration mode">Demo</span>` : '');
 export const areaText = (r) => `${r.area}${r.city ? ', ' + r.city : ''}`;
+/** True for baked goods ordered in pieces (brownies, cookies…), as opposed to a cake. */
+export const isItem = (type) => (state.config?.items || []).includes(type);
+/** "Red velvet, 1.5 kg (15 servings)" for cakes; "Brownies, 12 pieces" for other bakes. */
+export const quoteSize = (q, type) => (isItem(type)
+  ? `${q.confirmed_flavor}, ${q.confirmed_servings || '?'} pieces`
+  : `${q.confirmed_flavor}, ${q.confirmed_weight_kg} kg${q.confirmed_servings ? ` (${q.confirmed_servings} servings)` : ''}`);
 export function sizeText(r) {
   const parts = [];
+  if (isItem(r.cake_type)) return r.servings ? `${r.servings} pieces` : '';
   if (r.weight_kg) parts.push(`${r.weight_kg} kg`);
   if (r.servings) parts.push(`${r.servings} servings`);
   return parts.join(' · ');
@@ -206,7 +213,7 @@ export async function render() {
       if (!state.me) return go(`#/login?next=${encodeURIComponent(location.hash)}`);
       if (!r.opts.roles.includes(state.me.role)) { mount(h`<section class="page narrow"><h1>That page isn't for your account</h1><p>You're signed in as a ${state.me.role}. <a href="#/">Go to your home page</a>.</p></section>`); return; }
     }
-    document.title = `${r.opts.title || 'Custom cakes'} · ${state.config?.brand || 'Whisk & Quote'}`;
+    document.title = `${r.opts.title || 'Custom cakes'} · ${state.config?.brand || 'Whisk and Quote'}`;
     $('#app').setAttribute('aria-busy', 'true');
     try {
       const out = await r.handler({ params, query, isStale: () => token !== renderToken, onLeave: (fn) => { cleanup = fn; } });

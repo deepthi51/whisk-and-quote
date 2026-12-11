@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, UPLOAD_DIR, settingBool, settingNum } from '../db.js';
 import { notFound, forbidden, unauthorized } from '../lib/app.js';
-import { CATEGORIES, FLAVORS, SHAPES, BRAND } from '../constants.js';
+import { CATEGORIES, BAKED_ITEMS, FLAVORS, SHAPES, BRAND } from '../constants.js';
 import { canViewFile } from '../files.js';
 import { bakeryPublic, areaNames } from '../views.js';
 import { bakeryStats, ratingBreakdown } from '../util.js';
@@ -25,7 +25,7 @@ export default function (app) {
       pilot_free: settingBool('pilot_free'),
       min_lead_hours: settingNum('min_lead_hours'),
       quote_window_hours: settingNum('quote_window_hours'),
-      categories: CATEGORIES, flavors: FLAVORS, shapes: SHAPES, cities,
+      categories: CATEGORIES, items: BAKED_ITEMS, flavors: FLAVORS, shapes: SHAPES, cities,
     };
   });
 
