@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_SETTINGS } from './constants.js';
+import { DEFAULT_SETTINGS, HYDERABAD_AREAS } from './constants.js';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -230,6 +230,11 @@ if (!get('SELECT 1 FROM cities LIMIT 1')) {
     'Nizampet', 'Uppal', 'LB Nagar', 'Dilsukhnagar', 'Mehdipatnam', 'Tolichowki', 'Attapur',
   ];
   for (const a of areas) run('INSERT INTO areas(city_id, name) VALUES (?, ?)', cityId, a);
+}
+// Keep Hyderabad's area list complete. Only missing names are added; areas an admin turned off stay off.
+{
+  const hyd = get("SELECT id FROM cities WHERE name = 'Hyderabad'");
+  if (hyd) for (const a of HYDERABAD_AREAS) db.prepare('INSERT OR IGNORE INTO areas(city_id, name) VALUES (?, ?)').run(hyd.id, a);
 }
 
 export function setting(key) {

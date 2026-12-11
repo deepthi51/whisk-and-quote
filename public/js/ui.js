@@ -82,6 +82,7 @@ export function bindCityAreas(root) {
   const sync = () => { box.hidden = !!all?.checked; };
   sel.addEventListener('change', () => { box.querySelector('.chips-holder').innerHTML = areaChips(sel.value).s; });
   all?.addEventListener('change', sync); sync();
+  bindChipFilter(root);
 }
 
 // ---- Misc ----
@@ -190,4 +191,81 @@ export function bindEmailCheck(root) {
     } catch { note.textContent = ''; }
   };
   input.addEventListener('blur', run); input.addEventListener('input', () => { last = ''; note.textContent = ''; input.removeAttribute('aria-invalid'); });
+}
+
+// ---- Searchable area box: type to filter the list; an area that isn't listed can be typed in ----
+export function areaPickerHtml(cityId) {
+  return h`<div class="field combo" data-field="area_id"><span id="area-l">Your area</span>
+    <input type="text" id="area-q" placeholder="Start typing, e.g. Kondapur" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="area-list" aria-labelledby="area-l" data-city="${cityId}">
+    <input type="hidden" name="area_id" value=""><input type="hidden" name="area_name" value="">
+    <ul id="area-list" class="combo-list" role="listbox" hidden></ul>
+    <small class="hint" id="area-hint">So we only ask bakeries near you.</small></div>`;
+}
+export function bindAreaPicker(root, { onChange } = {}) {
+  const q = $('#area-q', root); const list = $('#area-list', root); const hint = $('#area-hint', root);
+  const idIn = $('[name=area_id]', root); const nameIn = $('[name=area_name]', root);
+  if (!q) return null;
+  const areas = () => (state.config.cities.find((c) => c.id === Number(q.dataset.city))?.areas || []);
+  const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  let opts = []; let active = -1;
+  const setHint = () => {
+    hint.textContent = nameIn.value ? `“${nameIn.value}” isn’t on our list yet, so we’ll ask bakeries across the city.` : 'So we only ask bakeries near you.';
+    hint.classList.toggle('private', !!nameIn.value);
+  };
+  const close = () => { list.hidden = true; q.setAttribute('aria-expanded', 'false'); active = -1; };
+  const choose = (o) => {
+    if (!o) return;
+    if (o.id) { idIn.value = o.id; nameIn.value = ''; } else { idIn.value = ''; nameIn.value = o.name; }
+    q.value = o.name;
+    close(); setHint(); onChange?.();
+  };
+  const draw = () => {
+    const t = norm(q.value);
+    const hits = t ? areas().filter((a) => norm(a.name).includes(t)).sort((a, b) => norm(a.name).indexOf(t) - norm(b.name).indexOf(t)) : areas();
+    opts = hits.slice(0, t ? 8 : 60).map((a) => ({ id: a.id, name: a.name }));
+    const typed = q.value.trim();
+    if (typed.length >= 2 && !areas().some((a) => norm(a.name) === t)) opts.push({ id: null, name: typed, typed: true });
+    list.innerHTML = opts.length
+      ? opts.map((o, i) => h`<li role="option" id="area-o${i}" data-i="${i}" class="${o.typed ? 'typed' : ''}" aria-selected="${i === active}">${o.typed ? h`<b>＋ Use “${o.name}”</b><small>My area isn’t on the list</small>` : o.name}</li>`).join('')
+      : h`<li class="none">Type your area name</li>`.s;
+    list.hidden = false; q.setAttribute('aria-expanded', 'true');
+  };
+  q.addEventListener('focus', draw);
+  q.addEventListener('input', () => { idIn.value = ''; nameIn.value = ''; active = -1; draw(); setHint(); onChange?.(); });
+  q.addEventListener('keydown', (e) => {
+    if (list.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) draw();
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(opts.length - 1, active + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); }
+    else if (e.key === 'Enter') { if (!list.hidden && opts.length) { e.preventDefault(); choose(opts[Math.max(0, active)]); } return; }
+    else if (e.key === 'Escape') { close(); return; } else return;
+    $$('li', list).forEach((li, i) => li.setAttribute('aria-selected', String(i === active)));
+    q.setAttribute('aria-activedescendant', `area-o${active}`);
+    $(`#area-o${active}`, list)?.scrollIntoView({ block: 'nearest' });
+  });
+  // pointerdown fires before the text box loses focus, so the tap is not lost.
+  list.addEventListener('pointerdown', (e) => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); choose(opts[Number(li.dataset.i)]); } });
+  q.addEventListener('blur', () => setTimeout(() => {
+    if (!idIn.value && !nameIn.value && q.value.trim()) {
+      // Exact name: use it. Nothing similar on the list: treat it as a new area. Otherwise ask them to pick.
+      const t = norm(q.value);
+      const exact = areas().find((a) => norm(a.name) === t);
+      const similar = areas().some((a) => norm(a.name).includes(t));
+      if (exact) choose({ id: exact.id, name: exact.name });
+      else if (!similar && q.value.trim().length >= 2) choose({ id: null, name: q.value.trim() });
+      else hint.textContent = 'Pick your area from the list, or tap “Use …” if it isn’t there.';
+    }
+    close();
+  }, 120));
+  return { setCity: (id) => { q.dataset.city = id; q.value = ''; idIn.value = ''; nameIn.value = ''; setHint(); } };
+}
+
+// ---- Filter box for long lists of chips (bakery service areas). Ticked chips always stay visible. ----
+export function bindChipFilter(root) {
+  $$('[data-chip-filter]', root).forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const box = $(inp.dataset.chipFilter, root);
+      const t = inp.value.trim().toLowerCase();
+      $$('.chip', box).forEach((c) => { c.hidden = !!t && !c.textContent.toLowerCase().includes(t) && !c.querySelector('input:checked'); });
+    });
+  });
 }
