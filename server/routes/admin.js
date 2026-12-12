@@ -3,6 +3,7 @@ import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, notFound, forbidden } from '../lib/app.js';
 import { requireRole, endAllSessions } from '../auth.js';
 import { distributeToBakery } from '../matching.js';
+import { alertBakeryApproved } from '../whatsapp.js';
 import { notify, bakeryStats, j } from '../util.js';
 import { quoteView, orderSummary, requestImages, orderEvents } from '../views.js';
 import { DEFAULT_SETTINGS } from '../constants.js';
@@ -112,6 +113,7 @@ export default function (app) {
       suspend: ['Your bakery has been suspended', d.reason],
     }[d.action];
     notify(b.user_id, 'bakery_status', msgs[0], msgs[1], '#/bakery/dashboard');
+    if (d.action === 'approve' && b.status !== 'approved') alertBakeryApproved(b);
     let sent = 0;
     if (map[d.action] === 'approved') sent = distributeToBakery(b.id);
     return { ok: true, requests_sent: sent };

@@ -2,6 +2,7 @@
 // Only bakeries that can plausibly fulfil it are contacted, so nobody gets irrelevant requests.
 import { all, get, run, now, settingNum } from './db.js';
 import { j, notify, bakeryStats, effectiveWeight } from './util.js';
+import { alertNewRequest } from './whatsapp.js';
 import { isBakedItem } from './constants.js';
 
 const BUSY_STATUSES = "('confirmed','preparing','ready','out_for_delivery','delivered','completed')";
@@ -77,6 +78,7 @@ export function distribute(requestId) {
     notify(m.bakery.user_id, 'new_request', isBakedItem(request.cake_type) ? 'New order request' : 'New cake request',
       `${isBakedItem(request.cake_type) ? request.cake_type : `${request.cake_type} cake`} in ${area} for ${request.delivery_date}. Review and send your quote.`,
       `#/bakery/requests/${requestId}`);
+    alertNewRequest(m.bakery, request, area);
     added += 1;
   }
   return added;

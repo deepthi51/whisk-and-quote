@@ -10,6 +10,7 @@ import { paymentsConfigured } from './payments.js';
 import { startJobs } from './jobs.js';
 import { otpStartupReport } from './otp.js';
 import { emailCheckMode } from './emailcheck.js';
+import { whatsappStartupReport } from './whatsapp.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
 import customerRoutes from './routes/customer.js';
@@ -84,6 +85,7 @@ export async function start() {
   startJobs();
   for (const l of otpStartupReport()) console.log('  ' + l);
   console.log(`  Email address checking: ${emailCheckMode()}`);
+  console.log('  ' + whatsappStartupReport());
   if (process.env.NODE_ENV === 'production' && process.env.DEMO_MODE === 'true') console.log('  WARNING: DEMO_MODE is on in production. Sample data is visible to everyone.');
   await app.listen(PORT, HOST);
   console.log(`Whisk & Quote listening on http://localhost:${app.server.address().port}  ${process.env.DEMO_MODE === 'true' ? '[DEMO MODE]' : ''}`);
