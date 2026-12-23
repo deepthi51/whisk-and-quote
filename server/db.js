@@ -50,6 +50,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL, created_at TEXT NOT NULL, user_agent TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+-- Browsers that have signed in to an account before. They can still sign in while someone else is guessing its password.
+CREATE TABLE IF NOT EXISTS known_devices (
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_user ON known_devices(user_id);
 
 CREATE TABLE IF NOT EXISTS files (
   id INTEGER PRIMARY KEY, owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,

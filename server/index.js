@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createApp, rateLimit } from './lib/app.js';
-import { get, run, now } from './db.js';
+import { get, run, now, setting } from './db.js';
 import { loadSession, hashPassword } from './auth.js';
 import { paymentsConfigured } from './payments.js';
 import { startJobs } from './jobs.js';
@@ -17,6 +17,7 @@ import customerRoutes from './routes/customer.js';
 import bakeryRoutes from './routes/bakery.js';
 import orderRoutes from './routes/orders.js';
 import adminRoutes from './routes/admin.js';
+import { verifyPassword, endAllSessions } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -51,22 +52,34 @@ bakeryRoutes(app);
 orderRoutes(app);
 adminRoutes(app);
 
+// Remembers (as a hash) which ADMIN_PASSWORD was last applied. A restart then only touches the admin's password when the
+// variable itself has changed, so a password changed on the site lasts, and changing the variable still works as a reset.
+const APPLIED = 'admin_password_applied';
+const rememberApplied = (hash) => run('INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', APPLIED, hash);
+
 async function ensureAdmin() {
   const existing = get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
   if (existing) {
     if (process.env.ADMIN_PASSWORD) {
       const mail = (process.env.ADMIN_EMAIL || '').toLowerCase();
       if (mail) run('UPDATE users SET email = ? WHERE id = ?', mail, existing.id);
-      run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(process.env.ADMIN_PASSWORD), existing.id);
-      console.log('  Administrator login updated from ADMIN_EMAIL / ADMIN_PASSWORD.');
+      const applied = setting(APPLIED);
+      if (applied && await verifyPassword(process.env.ADMIN_PASSWORD, applied)) return;
+      const hash = await hashPassword(process.env.ADMIN_PASSWORD);
+      run('UPDATE users SET password_hash = ? WHERE id = ?', hash, existing.id);
+      rememberApplied(hash);
+      endAllSessions(existing.id);
+      console.log('  Administrator password updated from ADMIN_PASSWORD.');
     }
     return;
   }
   const email = (process.env.ADMIN_EMAIL || 'admin@whiskandquote.local').toLowerCase();
   const generated = !process.env.ADMIN_PASSWORD;
   const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url') + '7a';
+  const hash = await hashPassword(password);
   run("INSERT INTO users(role, name, email, phone, password_hash, created_at) VALUES ('admin','Administrator',?,NULL,?,?)",
-    email, await hashPassword(password), now());
+    email, hash, now());
+  if (!generated) rememberApplied(hash);
   console.log('\n  First run: administrator account created');
   console.log(`    email:    ${email}`);
   console.log(generated ? `    password: ${password}   (generated: shown once, change it after signing in)\n` : '    password: (from ADMIN_PASSWORD)\n');

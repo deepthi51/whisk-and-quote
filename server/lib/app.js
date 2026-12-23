@@ -33,7 +33,8 @@ export function parseCookies(header = '') {
   for (const part of header.split(';')) {
     const i = part.indexOf('=');
     if (i < 0) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    const value = part.slice(i + 1).trim();
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(value); } catch { /* malformed cookie: ignore it */ }
   }
   return out;
 }
@@ -108,7 +109,7 @@ export function rateLimit({ windowMs, max, key = (req) => req.ip, message = 'Too
     const now = Date.now();
     for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
   }, windowMs).unref();
-  return (req) => {
+  const limit = (req) => {
     const k = key(req);
     const now = Date.now();
     let rec = hits.get(k);
@@ -117,6 +118,8 @@ export function rateLimit({ windowMs, max, key = (req) => req.ip, message = 'Too
     hits.set(k, rec);
     if (rec.n > max) throw new HttpError(429, message);
   };
+  limit.reset = (k) => hits.delete(k);
+  return limit;
 }
 
 export function createApp({ publicDir, csp, secureCookies = false }) {
@@ -245,7 +248,15 @@ export function createApp({ publicDir, csp, secureCookies = false }) {
     }
   }
 
-  const server = http.createServer((req, res) => { handle(req, res); });
+  // A request so malformed that handle() can't even start (e.g. an unparseable URL) must never take the server down.
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      console.error('[error] bad request:', err.message);
+      if (res.headersSent) return res.destroy();
+      res.statusCode = 400;
+      res.end('Bad request');
+    });
+  });
   server.requestTimeout = 60_000;
   server.headersTimeout = 20_000;
 
