@@ -294,8 +294,9 @@ test('order tracking, completion, review, reply', async () => {
   assert.equal(await step(ctx.admin), 403, 'the bakery does the baking steps');
   assert.equal(await step(ctx.b[0]), 'preparing');
   assert.equal(await step(ctx.b[0]), 'ready');
-  // The cake can't leave until our team has booked a rider.
-  assert.equal(await step(ctx.b[0]), 400);
+  // Delivery is not the bakery's job, and the cake can't leave until our team has a rider.
+  assert.equal(await step(ctx.b[0]), 403);
+  assert.equal(await step(ctx.admin), 400);
   assert.equal((await ctx.admin.get('/api/admin/overview')).data.riders_needed, 1);
   assert.equal((await ctx.admin.get('/api/admin/deliveries')).data[0].id, ctx.orderId);
   const rider = { name: 'Ravi', phone: '9000011111', link: 'https://track.example/1' };
@@ -303,7 +304,7 @@ test('order tracking, completion, review, reply', async () => {
   assert.equal((await ctx.admin.post(`/api/admin/orders/${ctx.orderId}/rider`, { ...rider, link: 'javascript:alert(1)' })).status, 400);
   assert.equal((await ctx.admin.post(`/api/admin/orders/${ctx.orderId}/rider`, rider)).status, 200);
   assert.deepEqual((await ctx.cust.get(`/api/orders/${ctx.orderId}`)).data.rider, rider);
-  assert.equal(await step(ctx.b[0]), 'out_for_delivery');
+  assert.equal(await step(ctx.admin), 'out_for_delivery');
   assert.equal(await step(ctx.b[0]), 403, 'only our team marks a delivery as delivered');
   assert.equal(await step(ctx.admin), 'delivered');
   assert.equal(await step(ctx.admin), 400);

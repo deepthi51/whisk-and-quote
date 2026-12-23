@@ -106,7 +106,7 @@ test('pay, deliver, then pay the bakery', async () => {
   assert.equal(o.status, 'confirmed'); assert.equal(o.payment_status, 'paid');
 
   await admin.post(`/api/admin/orders/${id}/rider`, { name: 'Ravi', phone: '9000011111' });
-  for (let i = 0; i < 3; i++) assert.equal((await baker.post(`/api/orders/${id}/status`)).status, 200);
+  for (const who of [baker, baker, admin]) assert.equal((await who.post(`/api/orders/${id}/status`)).status, 200);
   assert.equal((await admin.post(`/api/admin/orders/${id}/payout`)).status, 409, 'not before the order is completed');
   // The customer can confirm receipt before our team marks it delivered.
   assert.equal((await cust.post(`/api/orders/${id}/complete`)).status, 200);

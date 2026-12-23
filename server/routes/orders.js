@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '../auth.js';
 import { acceptQuote, releaseHold, finalizeBooking, advanceOrder, completeOrder, cancelConfirmed, assertBakeryFree, bakeryShare } from '../orders.js';
 import { bakeryPublic, orderSummary, orderEvents, quoteView, requestForBakery, requestImages } from '../views.js';
 import { notify, notifyAdmins, j } from '../util.js';
+import { checkAddress, tracking, collectWindow, courierForAdmin } from '../courier.js';
 import { paymentsConfigured, startPayment, settlePayment, verifyGatewaySignature } from '../payments.js';
 
 /** Loads an order and checks the signed-in user is a party to it (customer, bakery owner or admin). */
@@ -46,6 +47,9 @@ export function orderDetail(o, bakery, viewer) {
     out.payout = { amount: o.payout_amount ?? bakeryShare(o), paid_at: o.payout_at, reference: o.payout_ref };
   }
   if (confirmed && o.rider_name) out.rider = { name: o.rider_name, phone: o.rider_phone, link: o.rider_link };
+  // So the bakery knows when to have the cake ready.
+  if (viewer !== 'customer' && o.fulfilment === 'delivery' && ['confirmed', 'preparing', 'ready'].includes(o.status)) out.collect_at = new Date(collectWindow(o).from).toISOString();
+  if (viewer === 'admin') out.courier = courierForAdmin(o.id);
   if (viewer === 'admin') out.admin = { customer_id: o.customer_id, payment_ref: o.payment_ref };
   return out;
 }
@@ -76,6 +80,12 @@ export default function (app) {
     return orderDetail(o, bakery, isCustomer ? 'customer' : isBakery ? 'bakery' : 'admin');
   });
 
+  // Polled by the order page while a delivery is under way.
+  app.get('/api/orders/:id/tracking', requireAuth, (req) => {
+    const { o, isCustomer, isBakery } = loadOrder(req);
+    return tracking(o, isCustomer ? 'customer' : isBakery ? 'bakery' : 'admin');
+  });
+
   app.post('/api/quotations/:id/accept', requireRole('customer'), (req) => {
     const orderId = acceptQuote(req.user, Number(req.params.id));
     return { order_id: orderId };
@@ -104,6 +114,8 @@ export default function (app) {
     if (d.payment_method === 'online' && !paymentsConfigured()) throw badRequest('Online payment is not available right now. Choose pay at delivery/pickup.', { payment_method: 'Online payment is not available.' });
     if (d.payment_method === 'pay_later' && paymentsConfigured()) throw badRequest('Please pay online to confirm your booking.', { payment_method: 'Please pay online.' });
     if (d.payment_method === 'online') assertBakeryFree(o, bakery); // before taking any money
+    if (d.fulfilment === 'delivery') await checkAddress({ ...o, ...d });
+    if (get('SELECT status FROM orders WHERE id = ?', o.id).status !== 'pending_booking') throw conflict('This booking has already been completed or cancelled.');
     const delivery = d.fulfilment === 'delivery' ? q.delivery_charge : 0;
     run(`UPDATE orders SET fulfilment = ?, contact_name = ?, contact_phone = ?, delivery_address = ?, customer_note = ?,
            delivery_charge = ?, total = ?, payment_method = ? WHERE id = ?`,

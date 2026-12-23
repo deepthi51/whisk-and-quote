@@ -1,12 +1,13 @@
 import { all, get, run, now, tx, audit, setting } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
-import { badRequest, notFound, forbidden } from '../lib/app.js';
+import { badRequest, conflict, notFound, forbidden } from '../lib/app.js';
 import { requireRole, endAllSessions } from '../auth.js';
 import { distributeToBakery } from '../matching.js';
 import { alertBakeryApproved } from '../whatsapp.js';
 import { notify, bakeryStats, j } from '../util.js';
 import { quoteView, orderSummary, requestImages, orderEvents } from '../views.js';
 import { setRider, recordPayout, bakeryShare, PAYOUT_DUE } from '../orders.js';
+import { bookRider, cancelRider, courierConfigured } from '../courier.js';
 import { refundPayment, paymentsConfigured } from '../payments.js';
 import { DEFAULT_SETTINGS } from '../constants.js';
 
@@ -19,11 +20,13 @@ const SETTING_RULES = {
   min_lead_hours: r.int('Minimum lead time (hours)', { min: 1, max: 168 }),
   max_bakeries_per_request: r.int('Bakeries per request', { min: 1, max: 100 }),
   booking_hold_minutes: r.int('Booking hold (minutes)', { min: 10, max: 1440 }),
+  rider_lead_hours: r.int('Book riders (hours before)', { min: 2, max: 24 }),
   delivery_fee: r.int('Delivery charge', { min: 0, max: 5000 }),
   auto_complete_hours: r.int('Auto-complete (hours)', { min: 1, max: 240 }),
 };
 
-const NEEDS_RIDER = "fulfilment = 'delivery' AND rider_name IS NULL AND status IN ('confirmed','preparing','ready')";
+// With a delivery service, only orders it couldn't handle need a person.
+const NEEDS_RIDER = `fulfilment = 'delivery' AND rider_name IS NULL AND status IN ('confirmed','preparing','ready')${courierConfigured() ? ' AND rider_error IS NOT NULL' : ''}`;
 
 function daySeries(table, col, days = 14, where = '1=1') {
   const rows = all(`SELECT substr(${col}, 1, 10) AS d, COUNT(*) AS n FROM ${table} WHERE ${where} AND ${col} >= ? GROUP BY d`,
@@ -191,11 +194,12 @@ export default function (app) {
 
   // ---- Deliveries: the platform books a rider for every delivery order ----
   app.get('/api/admin/deliveries', admin, () =>
-    all(`SELECT o.*, b.name AS bakery_name, b.address AS bakery_address, a.name AS area FROM orders o
+    all(`SELECT o.*, b.name AS bakery_name, b.address AS bakery_address, a.name AS area,
+                (SELECT cost FROM deliveries d WHERE d.order_id = o.id AND d.status = 'active') AS cost FROM orders o
            JOIN bakeries b ON b.id = o.bakery_id JOIN cake_requests r ON r.id = o.request_id JOIN areas a ON a.id = r.area_id
           WHERE o.fulfilment = 'delivery' AND o.status IN ('confirmed','preparing','ready','out_for_delivery')
           ORDER BY o.delivery_date, o.delivery_time`)
-      .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, bakery_address: o.bakery_address, area: o.area, rider_name: o.rider_name })));
+      .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, bakery_address: o.bakery_address, area: o.area, rider_name: o.rider_name, rider_error: o.rider_error, automatic: courierConfigured() && !o.rider_manual, cost: o.cost })));
 
   app.post('/api/admin/orders/:id/rider', admin, async (req) => {
     const o = get('SELECT * FROM orders WHERE id = ?', req.params.id);
@@ -204,7 +208,28 @@ export default function (app) {
       name: r.str('Rider’s name', { max: 80 }), phone: r.phone('Rider’s phone'),
       link: r.str('Tracking link', { required: false, max: 500, pattern: /^https:\/\/\S+$/i, patternMsg: 'The tracking link should start with https://' }),
     }, await req.json());
+    if (get("SELECT 1 FROM deliveries WHERE order_id = ? AND status IN ('booking','active')", o.id)) throw conflict('Cancel the automatic booking first.');
     setRider(o, d, req.user.id);
+    return { ok: true };
+  });
+
+  // Book through the delivery service now, or call it off and take over by hand.
+  app.post('/api/admin/orders/:id/courier', admin, async (req) => {
+    const o = get('SELECT * FROM orders WHERE id = ?', req.params.id);
+    if (!o) throw notFound();
+    const d = validate({ action: r.oneOf('Action', ['book', 'cancel']) }, await req.json());
+    if (!courierConfigured()) throw badRequest('The delivery service is not set up yet.');
+    if (d.action === 'cancel') {
+      try { await cancelRider(o.id); } catch (e) { throw e.status ? e : badRequest(`Borzo didn’t cancel it. ${e.message}`); }
+      run('UPDATE orders SET rider_manual = 1 WHERE id = ?', o.id);
+    } else {
+      if (o.fulfilment !== 'delivery' || !['confirmed', 'preparing', 'ready'].includes(o.status)) throw badRequest('This order doesn’t need a rider.');
+      run('UPDATE orders SET rider_manual = 0, rider_name = NULL, rider_phone = NULL, rider_link = NULL WHERE id = ?', o.id);
+      await bookRider({ ...o, rider_name: null });
+      const { rider_error: err } = get('SELECT rider_error FROM orders WHERE id = ?', o.id);
+      if (err) throw badRequest(err);
+    }
+    audit(req.user.id, `order.courier_${d.action}`, 'order', o.id);
     return { ok: true };
   });
 

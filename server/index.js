@@ -7,6 +7,7 @@ import { createApp, rateLimit } from './lib/app.js';
 import { get, run, now } from './db.js';
 import { loadSession, hashPassword } from './auth.js';
 import { paymentsConfigured, paymentsStartupReport } from './payments.js';
+import { courierConfigured, courierStartupReport } from './courier.js';
 import { startJobs } from './jobs.js';
 import { otpStartupReport } from './otp.js';
 import { emailCheckMode } from './emailcheck.js';
@@ -28,7 +29,7 @@ const csp = [
   `script-src 'self'${razor ? ' https://checkout.razorpay.com' : ''}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: blob:",
+  `img-src 'self' data: blob:${courierConfigured() ? ' https://tile.openstreetmap.org' : ''}` /* the tracking map */,
   `connect-src 'self'${razor ? ' https://lumberjack.razorpay.com https://api.razorpay.com' : ''}`,
   razor ? "frame-src https://api.razorpay.com https://checkout.razorpay.com" : "frame-src 'none'",
   "object-src 'none'", "base-uri 'self'", `form-action 'self'${razor ? ' https://api.razorpay.com' : ''}`, "frame-ancestors 'none'",
@@ -88,6 +89,7 @@ export async function start() {
   console.log(`  Email address checking: ${emailCheckMode()}`);
   console.log('  ' + whatsappStartupReport());
   console.log('  ' + paymentsStartupReport());
+  console.log('  ' + courierStartupReport());
   if (process.env.NODE_ENV === 'production' && process.env.DEMO_MODE === 'true') console.log('  WARNING: DEMO_MODE is on in production. Sample data is visible to everyone.');
   await app.listen(PORT, HOST);
   console.log(`Whisk & Quote listening on http://localhost:${app.server.address().port}  ${process.env.DEMO_MODE === 'true' ? '[DEMO MODE]' : ''}`);

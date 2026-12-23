@@ -400,3 +400,7 @@ button.link:hover { color: var(--berry); } button.link:active { color: var(--ink
 .foot a[aria-current=page] { color: var(--butter); font-weight: 600; }
 .tabs a[aria-current=page] { color: var(--berry-d); border-color: var(--berry); background: var(--berry-t); border-radius: 8px 8px 0 0; }
 .tabs a[aria-current=page]:hover { color: var(--berry-d); }
+
+/* Live delivery map */
+#map { height: 300px; border-radius: var(--r-sm); border: 1px solid var(--line); z-index: 0; isolation: isolate; }
+.map-pin { font-size: 26px; line-height: 36px; text-align: center; background: #fff; border: 2px solid var(--berry); border-radius: 50%; box-shadow: var(--shadow); }

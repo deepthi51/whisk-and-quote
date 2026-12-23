@@ -92,5 +92,6 @@ export const DEFAULT_SETTINGS = {
   booking_hold_minutes: '120',      // time a customer has to complete booking after accepting a quote
   timezone_offset_minutes: '330',   // Asia/Kolkata. Delivery dates/times are interpreted in this offset.
   delivery_fee: '100',              // rupees the customer pays for delivery; the platform books the rider
+  rider_lead_hours: '3',            // with a delivery service: book the rider this long before the delivery time
   auto_complete_hours: '24',        // delivered orders complete automatically after this long
 };

@@ -2,6 +2,7 @@
 // (2) the customer completes the booking step (contact + fulfilment + payment choice).
 import { all, get, run, now, tx, settingNum, settingBool, audit } from './db.js';
 import { conflict, badRequest, forbidden } from './lib/app.js';
+import { courierConfigured } from './courier.js';
 import { notify, notifyAdmins, hoursFromNow, money } from './util.js';
 
 const BUSY = "('confirmed','preparing','ready','out_for_delivery','delivered','completed')";
@@ -81,7 +82,7 @@ export function finalizeBooking(orderId) {
   });
   notify(info.bakeryUserId, 'order_confirmed', 'New confirmed order', 'A customer has booked your quotation. Open the order for the details.', `#/orders/${orderId}`);
   notify(info.o.customer_id, 'order_confirmed', 'Your order is confirmed', 'The bakery has been notified. You can follow progress on the tracking page.', `#/orders/${orderId}`);
-  if (info.o.fulfilment === 'delivery') notifyAdmins('rider_needed', `Book a rider for order #${orderId}`, `Needed on ${info.o.delivery_date} at ${info.o.delivery_time}.`, `#/orders/${orderId}`);
+  if (info.o.fulfilment === 'delivery' && !courierConfigured()) notifyAdmins('rider_needed', `Book a rider for order #${orderId}`, `Needed on ${info.o.delivery_date} at ${info.o.delivery_time}.`, `#/orders/${orderId}`);
   for (const x of info.others) notify(x.user_id, 'quote_not_selected', 'Customer chose another bakery', 'Thanks for quoting. This request has now been booked elsewhere.', null);
 }
 
@@ -92,13 +93,13 @@ const NEXT = {
   out_for_delivery: () => 'delivered',
 };
 
-/** The bakery bakes and hands over; the platform looks after the rider, so only it can mark a delivery as delivered. */
+/** The bakery bakes. Everything after the cake is ready belongs to the platform, unless the customer picks it up. */
 export function advanceOrder(order, note, role = 'bakery') {
   const next = NEXT[order.status]?.(order);
   if (!next) throw badRequest('This order cannot be advanced from its current status.');
-  if (next === 'out_for_delivery' && !order.rider_name) throw badRequest(role === 'admin' ? 'Add the rider first.' : 'We’re still booking a rider. You’ll be notified when one is on the way.');
-  const allowed = next === 'out_for_delivery' ? ['bakery', 'admin'] : order.status === 'out_for_delivery' ? ['admin'] : ['bakery'];
-  if (!allowed.includes(role)) throw forbidden(role === 'admin' ? 'The bakery updates this step.' : 'Our team marks this once the rider has delivered it.');
+  const owner = next === 'out_for_delivery' || order.status === 'out_for_delivery' ? 'admin' : 'bakery';
+  if (role !== owner) throw forbidden(role === 'admin' ? 'The bakery updates this step.' : 'We take care of the delivery from here.');
+  if (next === 'out_for_delivery' && !order.rider_name) throw badRequest('Add the rider first.');
   run('UPDATE orders SET status = ?, delivered_at = CASE WHEN ? = \'delivered\' THEN ? ELSE delivered_at END WHERE id = ?',
     next, next, now(), order.id);
   addEvent(order.id, next, note, role);
@@ -108,18 +109,30 @@ export function advanceOrder(order, note, role = 'bakery') {
     out_for_delivery: ['Your cake is out for delivery', 'It should reach you shortly.'],
     delivered: [order.fulfilment === 'pickup' ? 'Cake handed over' : 'Cake delivered', 'Please confirm you received it and rate your experience.'],
   }[next];
-  if (next === 'ready' && order.fulfilment === 'delivery') {
+  if (next === 'ready' && order.fulfilment === 'delivery' && !courierConfigured()) {
     notifyAdmins('order_ready', `Order #${order.id} is ready to collect`, order.rider_name ? `Rider: ${order.rider_name}` : 'No rider is booked yet.', `#/orders/${order.id}`);
   }
   notify(order.customer_id, 'order_status', msg[0], msg[1], `#/orders/${order.id}`);
   return next;
 }
 
+const DELIVERY_FLOW = ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered'];
+
+/** The delivery service says the rider has the cake, or has delivered it. Steps the bakery forgot to tick are filled in. */
+export function courierProgress(order, target) {
+  const at = DELIVERY_FLOW.indexOf(order.status);
+  if (at < 0 || at >= DELIVERY_FLOW.indexOf(target)) return;
+  for (const s of DELIVERY_FLOW.slice(at + 1, DELIVERY_FLOW.indexOf(target) + 1)) addEvent(order.id, s, null, 'system');
+  run("UPDATE orders SET status = ?, delivered_at = CASE WHEN ? = 'delivered' THEN ? ELSE delivered_at END WHERE id = ?", target, target, now(), order.id);
+  if (target === 'delivered') notify(order.customer_id, 'order_status', 'Cake delivered', 'Please confirm you received it and rate your experience.', `#/orders/${order.id}`);
+  else notify(order.customer_id, 'order_status', 'Your cake is on its way', 'Follow the rider live on your order page.', `#/orders/${order.id}`);
+}
+
 /** Records the rider the platform booked and tells the bakery who is coming. */
 export function setRider(order, rider, adminId) {
   if (order.fulfilment !== 'delivery') throw badRequest('This order is for pickup.');
   if (!['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(order.status)) throw badRequest('This order no longer needs a rider.');
-  run('UPDATE orders SET rider_name = ?, rider_phone = ?, rider_link = ? WHERE id = ?', rider.name, rider.phone, rider.link, order.id);
+  run('UPDATE orders SET rider_name = ?, rider_phone = ?, rider_link = ?, rider_error = NULL, rider_manual = 1 WHERE id = ?', rider.name, rider.phone, rider.link, order.id);
   audit(adminId, 'order.rider', 'order', order.id);
   notify(get('SELECT user_id FROM bakeries WHERE id = ?', order.bakery_id).user_id, 'rider_booked', `${rider.name} will collect order #${order.id}`, `Rider’s phone: ${rider.phone}`, `#/orders/${order.id}`);
 }

@@ -187,6 +187,16 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
 
+-- One row per rider booked through the delivery service. Only one can be in progress for an order.
+CREATE TABLE IF NOT EXISTS deliveries (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('booking','active','done','failed','cancelled')),
+  courier_order_id TEXT, courier_status TEXT, cost REAL,
+  from_lat REAL, from_lng REAL, to_lat REAL, to_lng REAL, lat REAL, lng REAL, located_at TEXT,
+  checked_at TEXT, created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_active ON deliveries(order_id) WHERE status IN ('booking','active');
+
 CREATE TABLE IF NOT EXISTS reviews (
   id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
   bakery_id INTEGER NOT NULL REFERENCES bakeries(id) ON DELETE CASCADE,
@@ -233,9 +243,10 @@ try { db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFA
 for (const [table, name] of [
   ['bakeries', 'upi_id'], // where the platform sends the bakery's money
   ['orders', 'rider_name'], ['orders', 'rider_phone'], ['orders', 'rider_link'],
+  ['orders', 'rider_error'], ['orders', 'rider_try_at'], ['orders', 'rider_manual'], // problems with automatic booking
   ['orders', 'payout_amount'], ['orders', 'payout_ref'], ['orders', 'payout_at'],
 ]) {
-  if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${name === 'payout_amount' ? 'INTEGER' : 'TEXT'}`);
+  if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${{ payout_amount: 'INTEGER', rider_manual: 'INTEGER NOT NULL DEFAULT 0' }[name] || 'TEXT'}`);
 }
 // The platform arranges riders for every bakery, so all of them can take delivery orders.
 db.exec('UPDATE bakeries SET offers_delivery = 1 WHERE offers_delivery = 0');

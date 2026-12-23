@@ -105,8 +105,8 @@ const load = {
 
   async deliveries() {
     const list = await GET('/api/admin/deliveries');
-    return { html: shell('deliveries', h`<p class="muted">Orders that need to reach a customer, soonest first. Open one to see both addresses and add the rider.</p>
-      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Needed</th><th>From</th><th>To</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.bakery_name}<br><small class="muted">${o.bakery_address}</small></td><td>${o.area}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td>${o.rider_name || h`<span class="badge warn">Not booked</span>`}</td><td><a href="#/orders/${o.id}">${o.rider_name ? 'Open' : 'Book rider'}</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><h2>No deliveries</h2><p>Confirmed delivery orders appear here.</p></div>`}`) };
+    return { html: shell('deliveries', h`<p class="muted">Orders that need to reach a customer, soonest first. Riders are booked by themselves once the Borzo token is added. Until then, open an order to add the rider.</p>
+      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Needed</th><th>From</th><th>To</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.bakery_name}<br><small class="muted">${o.bakery_address}</small></td><td>${o.area}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td>${o.rider_name || (o.rider_error ? h`<span class="badge bad">Needs you</span>` : o.automatic ? h`<span class="badge">Automatic</span>` : h`<span class="badge warn">Not booked</span>`)}${o.cost ? h`<br><small class="muted">${money(o.cost)}</small>` : ''}</td><td><a href="#/orders/${o.id}">${o.rider_name || (o.automatic && !o.rider_error) ? 'Open' : 'Book rider'}</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><h2>No deliveries</h2><p>Confirmed delivery orders appear here.</p></div>`}`) };
   },
 
   async payments() {
@@ -183,7 +183,7 @@ const load = {
         ${toggle('subscriptions_enabled', 'Optional bakery subscriptions', 'Lets bakeries choose a paid plan (managed below).')}
         ${toggle('promoted_enabled', 'Promoted listings', 'Promoted bakeries are listed first and always labelled “Promoted”.')}
         <h2 style="margin-top:1.4rem">Marketplace rules</h2>
-        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('delivery_fee', 'Delivery charge (₹)', 0, 5000)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
+        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('delivery_fee', 'Delivery charge (₹)', 0, 5000)}${numF('rider_lead_hours', 'Book riders (hours before)', 2, 24)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
         <button class="btn primary" type="submit">Save settings</button></form>
       ${state.config.demo_mode ? h`<div class="card"><h2>Demonstration data</h2><p class="muted small">Sample bakeries, quotations and reviews are labelled “Demo”. Remove them before going live.</p><button class="btn danger sm" id="clear-demo">Delete all demo data</button></div>` : ''}
       </div><div class="stack"><div class="card"><h2>Subscription plans</h2><p class="muted small">Plans take effect only when subscriptions are switched on.</p><div class="stack">${plans.map(planRow)}</div>
@@ -193,7 +193,7 @@ const load = {
       const f = $('#sf', app);
       f.addEventListener('submit', (e) => { e.preventDefault(); submitting(f, async () => {
         const body = {}; for (const n of ['pilot_free', 'commission_enabled', 'subscriptions_enabled', 'promoted_enabled']) body[n] = checked(f, n);
-        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'delivery_fee', 'auto_complete_hours']) body[n] = Number(val(f, n));
+        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'delivery_fee', 'rider_lead_hours', 'auto_complete_hours']) body[n] = Number(val(f, n));
         await PUT('/api/admin/settings', body); toast('Settings saved.'); }); });
       app.addEventListener('submit', (e) => {
         const p = e.target.closest('form.plan'); const np = e.target.closest('#np');

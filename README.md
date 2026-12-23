@@ -53,7 +53,13 @@ It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = ba
 - When a paid order is completed, the bakery appears under *Bakeries to pay* with its UPI ID and amount (cake price less commission). Pay it from your own UPI or bank app, then mark it. The site does not move money to bakeries.
 - Tested against a fake Razorpay server only. Try `rzp_test_` keys before live ones.
 
-**Delivery.** The platform arranges every rider. Bakeries quote for the cake only, and the delivery charge comes from Admin → Settings. Admin → Deliveries lists what needs a rider: book one in a courier app, then add the name, phone and tracking link to the order. The bakery marks the cake as handed over; the admin marks it delivered, or the customer confirms they received it. Bakeries never see the customer's address.
+**Delivery (Borzo).** The platform arranges every rider, and bakeries do nothing after the cake is ready. They quote for the cake only; the delivery charge comes from Admin → Settings. They never see the customer's address.
+- Set `BORZO_API_TOKEN` to turn on automatic booking. It uses Borzo's test server until `BORZO_LIVE=true`, which books and pays for real riders.
+- A rider is booked 3 hours before the delivery time (Admin → Settings) and asked to reach the bakery 90 to 60 minutes before it. Borzo's status moves the order to *Out for delivery* and *Delivered*. The customer sees the rider on a map (Leaflet, OpenStreetMap tiles) once the rider has the cake.
+- If Borzo refuses, it is tried again every 10 minutes and the admin is told. If Borzo cancels or can't deliver, the order waits for the admin, who can book again or type in a rider.
+- Bookings are paid from the Borzo account (`BORZO_PAYMENT_METHOD`, default `non_cash`). One that comes back as cash is cancelled, so a rider never asks the bakery for money.
+- Without a token, Admin → Deliveries lists what needs a rider, and the admin types in the name, phone and tracking link.
+- Tested against a fake Borzo server only.
 
 ## Email address checking
 Only genuine emails are accepted. Always on: typo domains (gmial.com), throwaway domains and domains with no mail server are rejected, live on the form and again on the server. Optional paid mailbox check: `EMAIL_VERIFY_PROVIDER=kickbox` + `KICKBOX_API_KEY`, or `zerobounce` + `ZEROBOUNCE_API_KEY` (checked against mock servers only). `EMAIL_VERIFY=off` disables it; `EMAIL_VERIFY_STRICT=true` refuses sign-ups when the service is down.
