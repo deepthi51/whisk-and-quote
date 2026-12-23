@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp, rateLimit } from './lib/app.js';
 import { get, run, now } from './db.js';
 import { loadSession, hashPassword } from './auth.js';
-import { paymentsConfigured } from './payments.js';
+import { paymentsConfigured, paymentsStartupReport } from './payments.js';
 import { startJobs } from './jobs.js';
 import { otpStartupReport } from './otp.js';
 import { emailCheckMode } from './emailcheck.js';
@@ -29,15 +29,16 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
-  `connect-src 'self'${razor ? ' https://lumberjack.razorpay.com' : ''}`,
+  `connect-src 'self'${razor ? ' https://lumberjack.razorpay.com https://api.razorpay.com' : ''}`,
   razor ? "frame-src https://api.razorpay.com https://checkout.razorpay.com" : "frame-src 'none'",
-  "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  "object-src 'none'", "base-uri 'self'", `form-action 'self'${razor ? ' https://api.razorpay.com' : ''}`, "frame-ancestors 'none'",
 ].join('; ');
 
 const app = createApp({
   publicDir: path.resolve(__dirname, '..', 'public'),
   csp,
   secureCookies: process.env.COOKIE_SECURE === 'true',
+  paymentPopups: razor,
 });
 
 const apiLimit = rateLimit({ windowMs: 60_000, max: 600 });
@@ -86,6 +87,7 @@ export async function start() {
   for (const l of otpStartupReport()) console.log('  ' + l);
   console.log(`  Email address checking: ${emailCheckMode()}`);
   console.log('  ' + whatsappStartupReport());
+  console.log('  ' + paymentsStartupReport());
   if (process.env.NODE_ENV === 'production' && process.env.DEMO_MODE === 'true') console.log('  WARNING: DEMO_MODE is on in production. Sample data is visible to everyone.');
   await app.listen(PORT, HOST);
   console.log(`Whisk & Quote listening on http://localhost:${app.server.address().port}  ${process.env.DEMO_MODE === 'true' ? '[DEMO MODE]' : ''}`);

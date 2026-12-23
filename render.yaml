@@ -34,6 +34,9 @@ services:
       # WhatsApp alerts for bakers (off until both are set):
       - { key: WHATSAPP_TOKEN, sync: false }
       - { key: WHATSAPP_PHONE_NUMBER_ID, sync: false }
+      # Online payment (off until both are set). Use rzp_test_ keys first:
+      - { key: RAZORPAY_KEY_ID, sync: false }
+      - { key: RAZORPAY_KEY_SECRET, sync: false }
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

@@ -119,7 +119,7 @@ export function rateLimit({ windowMs, max, key = (req) => req.ip, message = 'Too
   };
 }
 
-export function createApp({ publicDir, csp, secureCookies = false }) {
+export function createApp({ publicDir, csp, secureCookies = false, paymentPopups = false }) {
   const routes = [];
   const globals = [];
   const gzipCache = new Map();
@@ -171,8 +171,9 @@ export function createApp({ publicDir, csp, secureCookies = false }) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), payment=(self)');
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', `geolocation=(), microphone=(), payment=(self${paymentPopups ? ' "https://api.razorpay.com"' : ''})`);
+    // Razorpay opens the bank's page in a pop-up and has to hear back from it.
+    res.setHeader('Cross-Origin-Opener-Policy', paymentPopups ? 'same-origin-allow-popups' : 'same-origin');
     if (secureCookies) res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
   }
 

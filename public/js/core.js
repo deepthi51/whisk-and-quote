@@ -73,6 +73,7 @@ export const STATUS_LABEL = {
   out_for_delivery: 'Out for delivery', delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled',
   open: 'Collecting quotes', booking: 'Booking in progress', booked: 'Booked', expired: 'Closed',
 };
+export const PAY_LABEL = { unpaid: 'Not paid', paid: 'Paid', refund_due: 'Refund due', refunded: 'Refunded' };
 export const statusBadge = (s, label) => h`<span class="badge st-${s}">${label || STATUS_LABEL[s] || s}</span>`;
 export const stars = (n, size = '') => h`<span class="stars ${size}" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map((i) => h`<span class="${i <= Math.round(n) ? 'on' : ''}" aria-hidden="true">★</span>`)}</span>`;
 export const demoBadge = (x) => (x ? h`<span class="badge demo" title="Sample data shown in demonstration mode">Demo</span>` : '');

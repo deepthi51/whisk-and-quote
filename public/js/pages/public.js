@@ -41,7 +41,7 @@ export function registerPublic(route) {
       </ol></div>
       <div class="section"><div class="grid g2">
         <div class="card"><h3>For customers</h3><p>No more messaging ten bakeries. Bakeries tell you honestly whether they can match your design, and what it will cost.</p><a class="btn sm" href="#/request/new">Start a request</a></div>
-        <div class="card tint"><h3>For bakeries and home bakers</h3><p>Receive requests that fit what you make, where you deliver and the days you’re free. Quote only the ones you want. Free during the pilot.</p><a class="btn sm dark" href="#/bakery/register">Register your bakery</a></div>
+        <div class="card tint"><h3>For bakeries and home bakers</h3><p>Receive requests that fit what you make, the areas you serve and the days you’re free. Quote only the ones you want. Free during the pilot.</p><a class="btn sm dark" href="#/bakery/register">Register your bakery</a></div>
       </div></div>
       <div class="section" id="featured"></div></section>`,
     setup: async () => {

@@ -6,6 +6,8 @@ import { distributeToBakery } from '../matching.js';
 import { alertBakeryApproved } from '../whatsapp.js';
 import { notify, bakeryStats, j } from '../util.js';
 import { quoteView, orderSummary, requestImages, orderEvents } from '../views.js';
+import { setRider, recordPayout, bakeryShare, PAYOUT_DUE } from '../orders.js';
+import { refundPayment, paymentsConfigured } from '../payments.js';
 import { DEFAULT_SETTINGS } from '../constants.js';
 
 const admin = requireRole('admin');
@@ -17,8 +19,11 @@ const SETTING_RULES = {
   min_lead_hours: r.int('Minimum lead time (hours)', { min: 1, max: 168 }),
   max_bakeries_per_request: r.int('Bakeries per request', { min: 1, max: 100 }),
   booking_hold_minutes: r.int('Booking hold (minutes)', { min: 10, max: 1440 }),
+  delivery_fee: r.int('Delivery charge', { min: 0, max: 5000 }),
   auto_complete_hours: r.int('Auto-complete (hours)', { min: 1, max: 240 }),
 };
+
+const NEEDS_RIDER = "fulfilment = 'delivery' AND rider_name IS NULL AND status IN ('confirmed','preparing','ready')";
 
 function daySeries(table, col, days = 14, where = '1=1') {
   const rows = all(`SELECT substr(${col}, 1, 10) AS d, COUNT(*) AS n FROM ${table} WHERE ${where} AND ${col} >= ? GROUP BY d`,
@@ -57,6 +62,9 @@ export default function (app) {
       orders: { booked: orders.booked || 0, completed: orders.completed || 0, cancelled: orders.cancelled || 0, gmv: orders.gmv, commission: orders.commission,
         conversion: reqs.total ? (orders.booked || 0) / reqs.total : null },
       open_reports: reports.open || 0,
+      riders_needed: get(`SELECT COUNT(*) AS n FROM orders WHERE ${NEEDS_RIDER}`).n,
+      refunds_due: get("SELECT COUNT(*) AS n FROM payments WHERE status = 'refund_due'").n,
+      payouts_due: get(`SELECT COUNT(*) AS n FROM orders o WHERE ${PAYOUT_DUE}`).n,
       series: {
         requests: daySeries('cake_requests', 'created_at'),
         quotes: daySeries('quotations', 'created_at'),
@@ -179,6 +187,49 @@ export default function (app) {
       `SELECT o.*, b.name AS bakery_name, u.name AS customer_name FROM orders o JOIN bakeries b ON b.id = o.bakery_id JOIN users u ON u.id = o.customer_id
         WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC LIMIT 200`, ...p)
       .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, customer_name: o.customer_name, commission_amount: o.commission_amount }));
+  });
+
+  // ---- Deliveries: the platform books a rider for every delivery order ----
+  app.get('/api/admin/deliveries', admin, () =>
+    all(`SELECT o.*, b.name AS bakery_name, b.address AS bakery_address, a.name AS area FROM orders o
+           JOIN bakeries b ON b.id = o.bakery_id JOIN cake_requests r ON r.id = o.request_id JOIN areas a ON a.id = r.area_id
+          WHERE o.fulfilment = 'delivery' AND o.status IN ('confirmed','preparing','ready','out_for_delivery')
+          ORDER BY o.delivery_date, o.delivery_time`)
+      .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, bakery_address: o.bakery_address, area: o.area, rider_name: o.rider_name })));
+
+  app.post('/api/admin/orders/:id/rider', admin, async (req) => {
+    const o = get('SELECT * FROM orders WHERE id = ?', req.params.id);
+    if (!o) throw notFound();
+    const d = validate({
+      name: r.str('Rider’s name', { max: 80 }), phone: r.phone('Rider’s phone'),
+      link: r.str('Tracking link', { required: false, max: 500, pattern: /^https:\/\/\S+$/i, patternMsg: 'The tracking link should start with https://' }),
+    }, await req.json());
+    setRider(o, d, req.user.id);
+    return { ok: true };
+  });
+
+  // ---- Money: refunds to customers and payments to bakeries ----
+  app.get('/api/admin/payments', admin, () => ({
+    enabled: paymentsConfigured(),
+    refunds: all(`SELECT p.id, p.order_id, p.amount, p.payment_id, u.name AS customer_name, o.cancelled_by, o.cancel_reason FROM payments p
+                    JOIN orders o ON o.id = p.order_id JOIN users u ON u.id = o.customer_id WHERE p.status = 'refund_due' ORDER BY p.id`),
+    payouts: all(`SELECT o.*, b.name AS bakery_name, b.phone, b.upi_id,
+                         EXISTS (SELECT 1 FROM reports rp WHERE rp.order_id = o.id AND rp.status IN ('open','investigating')) AS has_report
+                    FROM orders o JOIN bakeries b ON b.id = o.bakery_id WHERE ${PAYOUT_DUE} ORDER BY o.completed_at`)
+      .map((o) => ({ order_id: o.id, bakery_name: o.bakery_name, phone: o.phone, upi_id: o.upi_id, amount: bakeryShare(o), completed_at: o.completed_at, has_report: !!o.has_report })),
+    paid: all(`SELECT o.id AS order_id, b.name AS bakery_name, o.payout_amount AS amount, o.payout_ref AS reference, o.payout_at FROM orders o
+                 JOIN bakeries b ON b.id = o.bakery_id WHERE o.payout_at IS NOT NULL ORDER BY o.payout_at DESC LIMIT 50`),
+  }));
+
+  app.post('/api/admin/payments/:id/refund', admin, async (req) => {
+    await refundPayment(Number(req.params.id), req.user.id);
+    return { ok: true };
+  });
+
+  app.post('/api/admin/orders/:id/payout', admin, async (req) => {
+    const d = validate({ reference: r.str('Reference', { required: false, max: 60 }) }, await req.json());
+    recordPayout(Number(req.params.id), d.reference, req.user.id);
+    return { ok: true };
   });
 
   // ---- Reports, cancellations & disputes ----

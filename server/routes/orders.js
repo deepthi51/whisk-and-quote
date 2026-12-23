@@ -2,10 +2,10 @@ import { all, get, run, now, tx, setting } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/app.js';
 import { requireAuth, requireRole } from '../auth.js';
-import { acceptQuote, releaseHold, finalizeBooking, advanceOrder, completeOrder, cancelConfirmed, addEvent } from '../orders.js';
+import { acceptQuote, releaseHold, finalizeBooking, advanceOrder, completeOrder, cancelConfirmed, assertBakeryFree, bakeryShare } from '../orders.js';
 import { bakeryPublic, orderSummary, orderEvents, quoteView, requestForBakery, requestImages } from '../views.js';
 import { notify, notifyAdmins, j } from '../util.js';
-import { paymentsConfigured, paymentsPublicKey, createGatewayOrder, verifyGatewaySignature } from '../payments.js';
+import { paymentsConfigured, startPayment, settlePayment, verifyGatewaySignature } from '../payments.js';
 
 /** Loads an order and checks the signed-in user is a party to it (customer, bakery owner or admin). */
 function loadOrder(req) {
@@ -37,12 +37,15 @@ export function orderDetail(o, bakery, viewer) {
     out.request.delivery_address = reqRow.delivery_address;
     if (confirmed) {
       // The customer sees how to reach the bakery only once the booking is confirmed.
-      out.bakery.contact = { phone: bakery.phone, address: o.fulfilment === 'pickup' || bakery.type === 'shop' ? bakery.address : undefined };
+      out.bakery.contact = { phone: bakery.phone, address: viewer === 'admin' || o.fulfilment === 'pickup' || bakery.type === 'shop' ? bakery.address : undefined };
     }
   }
   if ((viewer === 'bakery' || viewer === 'admin') && confirmed) {
-    out.customer = { name: o.contact_name, phone: o.contact_phone, address: o.delivery_address, note: o.customer_note };
+    // The address is for the rider, whom our team books, so the bakery doesn't get it.
+    out.customer = { name: o.contact_name, phone: o.contact_phone, address: viewer === 'admin' ? o.delivery_address : undefined, note: o.customer_note };
+    out.payout = { amount: o.payout_amount ?? bakeryShare(o), paid_at: o.payout_at, reference: o.payout_ref };
   }
+  if (confirmed && o.rider_name) out.rider = { name: o.rider_name, phone: o.rider_phone, link: o.rider_link };
   if (viewer === 'admin') out.admin = { customer_id: o.customer_id, payment_ref: o.payment_ref };
   return out;
 }
@@ -62,7 +65,7 @@ export default function (app) {
         `SELECT o.*, r.cake_type, r.flavor, a.name AS area FROM orders o
            JOIN cake_requests r ON r.id = o.request_id JOIN areas a ON a.id = r.area_id
           WHERE o.bakery_id = ? AND o.status != 'pending_booking' ORDER BY o.delivery_date ASC, o.delivery_time ASC`, b.id)
-        .map((o) => ({ ...orderSummary(o), cake_type: o.cake_type, flavor: o.flavor, area: o.area, contact_name: o.contact_name }));
+        .map((o) => ({ ...orderSummary(o), cake_type: o.cake_type, flavor: o.flavor, area: o.area, contact_name: o.contact_name, bakery_amount: bakeryShare(o) }));
     }
     throw forbidden();
   });
@@ -80,7 +83,7 @@ export default function (app) {
 
   // Step 2 of booking: the customer supplies contact + delivery details and chooses how to pay.
   app.post('/api/orders/:id/confirm', requireRole('customer'), async (req) => {
-    const { o } = loadOrder(req);
+    const { o, bakery } = loadOrder(req);
     if (o.status !== 'pending_booking') throw conflict('This booking has already been completed or cancelled.');
     if (o.hold_expires_at < now()) {
       releaseHold(o, 'system', 'Booking was not completed in time.');
@@ -99,6 +102,8 @@ export default function (app) {
     if (d.fulfilment === 'pickup' && !q.offers_pickup) throw badRequest('This bakery quoted for delivery only.', { fulfilment: 'Choose delivery for this bakery.' });
     if (d.fulfilment === 'delivery' && !d.delivery_address) throw badRequest('Please enter the delivery address.', { delivery_address: 'Please enter the delivery address.' });
     if (d.payment_method === 'online' && !paymentsConfigured()) throw badRequest('Online payment is not available right now. Choose pay at delivery/pickup.', { payment_method: 'Online payment is not available.' });
+    if (d.payment_method === 'pay_later' && paymentsConfigured()) throw badRequest('Please pay online to confirm your booking.', { payment_method: 'Please pay online.' });
+    if (d.payment_method === 'online') assertBakeryFree(o, bakery); // before taking any money
     const delivery = d.fulfilment === 'delivery' ? q.delivery_charge : 0;
     run(`UPDATE orders SET fulfilment = ?, contact_name = ?, contact_phone = ?, delivery_address = ?, customer_note = ?,
            delivery_charge = ?, total = ?, payment_method = ? WHERE id = ?`,
@@ -114,27 +119,23 @@ export default function (app) {
     if (!paymentsConfigured()) throw badRequest('Online payment is not configured.');
     if (o.status !== 'pending_booking' || o.payment_method !== 'online') throw conflict('This order is not waiting for payment.');
     if (o.hold_expires_at < now()) throw conflict('The booking window has ended.');
-    let gw;
-    try { gw = await createGatewayOrder({ amountRupees: o.total, receipt: `order_${o.id}` }); } catch (e) {
+    try { return await startPayment(o); } catch (e) {
       console.error('[payments]', e.message);
-      throw badRequest('We could not start the payment. Please try again or pay at delivery/pickup.');
+      throw badRequest('We could not start the payment. Please try again in a few minutes.');
     }
-    run('UPDATE orders SET gateway_order_id = ? WHERE id = ?', gw.id, o.id);
-    return { key: paymentsPublicKey(), gateway_order_id: gw.id, amount: Math.round(o.total * 100), currency: 'INR' };
   });
 
   app.post('/api/orders/:id/pay/verify', requireRole('customer'), async (req) => {
     const { o } = loadOrder(req);
     const d = validate({
-      payment_id: r.str('Payment id', { max: 80 }), signature: r.str('Signature', { max: 200 }),
+      gateway_order_id: r.str('Payment order id', { max: 80 }), payment_id: r.str('Payment id', { max: 80 }), signature: r.str('Signature', { max: 200 }),
     }, await req.json());
-    if (!o.gateway_order_id) throw badRequest('No payment was started for this order.');
-    if (!verifyGatewaySignature({ gatewayOrderId: o.gateway_order_id, paymentId: d.payment_id, signature: d.signature })) {
+    if (!paymentsConfigured() || !get('SELECT 1 FROM payments WHERE gateway_order_id = ? AND order_id = ?', d.gateway_order_id, o.id)) throw badRequest('No payment was started for this order.');
+    if (!verifyGatewaySignature({ gatewayOrderId: d.gateway_order_id, paymentId: d.payment_id, signature: d.signature })) {
       throw badRequest('We could not verify that payment.');
     }
-    run("UPDATE orders SET payment_status = 'paid', payment_ref = ? WHERE id = ?", d.payment_id, o.id);
-    finalizeBooking(o.id);
-    return { confirmed: true };
+    settlePayment(d.gateway_order_id, d.payment_id);
+    return { confirmed: get('SELECT status FROM orders WHERE id = ?', o.id).status !== 'cancelled' };
   });
 
   app.post('/api/orders/:id/cancel', requireAuth, async (req) => {
@@ -151,11 +152,10 @@ export default function (app) {
     return { ok: true };
   });
 
-  app.post('/api/orders/:id/status', requireRole('bakery'), async (req) => {
-    const { o, isBakery } = loadOrder(req);
-    if (!isBakery) throw forbidden();
+  app.post('/api/orders/:id/status', requireRole('bakery', 'admin'), async (req) => {
+    const { o } = loadOrder(req);
     const d = validate({ note: r.str('Note', { required: false, max: 300 }) }, await req.json());
-    return { status: advanceOrder(o, d.note) };
+    return { status: advanceOrder(o, d.note, req.user.role) };
   });
 
   app.post('/api/orders/:id/complete', requireRole('customer'), (req) => {

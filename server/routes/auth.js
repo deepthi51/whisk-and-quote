@@ -96,13 +96,13 @@ export default function (app) {
       const b = run(
         `INSERT INTO bakeries(user_id, name, owner_name, phone, email, type, city_id, address, serves_all_city, description,
            categories, flavors, offers_egg, offers_eggless, min_weight_kg, min_order_amount, price_from_per_kg, pricing_notes,
-           lead_time_hours, max_orders_per_day, offers_delivery, offers_pickup, delivery_notes, hours, license_no, status, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
+           lead_time_hours, max_orders_per_day, offers_delivery, offers_pickup, delivery_notes, hours, license_no, upi_id, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
         u.id, d.name, d.owner_name, d.phone, d.email, d.type, d.city_id, d.address, d.serves_all_city, d.description,
         JSON.stringify(d.categories), JSON.stringify(d.flavors), d.offers_egg, d.offers_eggless,
         d.min_weight_kg ?? 0.5, d.min_order_amount ?? 0, d.price_from_per_kg, d.pricing_notes,
         d.lead_time_hours ?? 24, d.max_orders_per_day ?? 5, d.offers_delivery, d.offers_pickup, d.delivery_notes,
-        JSON.stringify(d.hours), d.license_no, now());
+        JSON.stringify(d.hours), d.license_no, d.upi_id, now());
       if (!d.serves_all_city) {
         for (const aid of new Set(d.area_ids)) {
           if (get('SELECT 1 FROM areas WHERE id = ? AND city_id = ?', aid, d.city_id)) {

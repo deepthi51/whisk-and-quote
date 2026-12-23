@@ -10,7 +10,7 @@ One request, many bakeries. Customers upload a cake photo once; matching verifie
 - `npm test` → end-to-end API tests on a temp database.
 
 ## Config (env)
-`PORT`, `DATA_DIR` (database + uploads), `COOKIE_SECURE=true` behind HTTPS, `BRAND_NAME`, `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` (online payment appears only when set; untested against a live account — try test keys first).
+`PORT`, `DATA_DIR` (database + uploads), `COOKIE_SECURE=true` behind HTTPS, `BRAND_NAME`, `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` (see Payments and delivery).
 
 ## Key rules implemented
 - Requests go only to approved bakeries matching area, cake type, egg preference, size, date, lead time and daily capacity; each bakery decides whether to quote.
@@ -45,6 +45,15 @@ Bakers get a WhatsApp message when an admin approves their bakery and whenever a
 WHATSAPP_TOKEN=<permanent System User token>   WHATSAPP_PHONE_NUMBER_ID=<from WhatsApp > API Setup>
 ```
 It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = bakery name) and `new_cake_request` (`{{1}}` = item, e.g. "Birthday cake" or "Cupcakes", `{{2}}` = area, `{{3}}` = delivery date). Other names: `WHATSAPP_TEMPLATE_APPROVED`, `WHATSAPP_TEMPLATE_NEW_REQUEST`; language `WHATSAPP_TEMPLATE_LANG` (default `en`); `WHATSAPP_API_VERSION` (default `v23.0`); `WHATSAPP_ENABLED=false` turns it off. Messages never include customer details. A failed send is logged and never blocks approval or a request; the in-app notification is always created. Tested against a fake Meta server only, so send yourself a test first.
+
+## Payments and delivery
+**Payments (Razorpay).** Off until `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are set; until then customers pay when they get the cake. Once set, a booking is confirmed only when the customer has paid the full amount online.
+- No webhook is needed: the server asks Razorpay about unfinished payments every minute, so a closed tab doesn't lose a payment.
+- If money arrives for a booking that can't be confirmed, or a paid order is cancelled, it appears under Admin → Payments → *Refunds to send*. **Refund** sends it through Razorpay.
+- When a paid order is completed, the bakery appears under *Bakeries to pay* with its UPI ID and amount (cake price less commission). Pay it from your own UPI or bank app, then mark it. The site does not move money to bakeries.
+- Tested against a fake Razorpay server only. Try `rzp_test_` keys before live ones.
+
+**Delivery.** The platform arranges every rider. Bakeries quote for the cake only, and the delivery charge comes from Admin → Settings. Admin → Deliveries lists what needs a rider: book one in a courier app, then add the name, phone and tracking link to the order. The bakery marks the cake as handed over; the admin marks it delivered, or the customer confirms they received it. Bakeries never see the customer's address.
 
 ## Email address checking
 Only genuine emails are accepted. Always on: typo domains (gmial.com), throwaway domains and domains with no mail server are rejected, live on the form and again on the server. Optional paid mailbox check: `EMAIL_VERIFY_PROVIDER=kickbox` + `KICKBOX_API_KEY`, or `zerobounce` + `ZEROBOUNCE_API_KEY` (checked against mock servers only). `EMAIL_VERIFY=off` disables it; `EMAIL_VERIFY_STRICT=true` refuses sign-ups when the service is down.

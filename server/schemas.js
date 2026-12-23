@@ -40,9 +40,10 @@ export const bakeryProfileSchema = {
   pricing_notes: r.str('Pricing notes', { required: false, max: 600, multiline: true }),
   lead_time_hours: r.int('Minimum notice (hours)', { min: 2, max: 720, required: false }),
   max_orders_per_day: r.int('Orders per day', { min: 1, max: 100, required: false }),
-  offers_delivery: r.bool(),
+  offers_delivery: () => true, // the platform arranges the rider
   offers_pickup: r.bool(),
-  delivery_notes: r.str('Delivery notes', { required: false, max: 400, multiline: true }),
+  delivery_notes: r.str('Pickup notes', { required: false, max: 400, multiline: true }),
+  upi_id: r.str('UPI ID', { required: false, max: 100, lower: true, pattern: /^[a-z0-9._-]{2,}@[a-z][a-z0-9]+$/, patternMsg: 'Enter a valid UPI ID, like name@okaxis.' }),
   hours: hoursRule,
   license_no: r.str('Licence / FSSAI number', { required: false, max: 40 }),
 };
@@ -51,7 +52,6 @@ export const bakeryProfileSchema = {
 export function checkBakeryProfile(p) {
   const fields = {};
   if (!p.offers_egg && !p.offers_eggless) fields.offers_egg = 'Choose egg, eggless, or both.';
-  if (!p.offers_delivery && !p.offers_pickup) fields.offers_delivery = 'Offer delivery, pickup, or both.';
   if (!p.serves_all_city && !p.area_ids.length) fields.area_ids = 'Select at least one area you serve (or the whole city).';
   if (!p.categories.length) fields.categories = 'Select at least one thing you make.';
   const first = Object.keys(fields)[0];
@@ -87,12 +87,11 @@ export const quoteSchema = {
       amount: r.int('Price line amount', { min: 0, max: 500000 })(x.amount),
     };
   }, { min: 1, max: 12 }),
-  delivery_charge: r.int('Delivery charge', { min: 0, max: 10000, required: false }),
   confirmed_flavor: r.str('Confirmed flavour', { max: 60 }),
   confirmed_weight_kg: r.num('Confirmed weight', { min: 0.25, max: 50, required: false }),
   confirmed_servings: r.int('Servings', { min: 1, max: 1000, required: false }),
   prep_hours: r.int('Preparation time (hours)', { min: 1, max: 720 }),
-  offers_delivery: r.bool(),
+  offers_delivery: () => true, // the platform arranges the rider
   offers_pickup: r.bool(),
   validity_hours: r.int('Quote validity (hours)', { min: 1, max: 168 }),
   notes: r.str('Notes to customer', { required: false, max: 800, multiline: true }),

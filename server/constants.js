@@ -91,5 +91,6 @@ export const DEFAULT_SETTINGS = {
   max_bakeries_per_request: '15',
   booking_hold_minutes: '120',      // time a customer has to complete booking after accepting a quote
   timezone_offset_minutes: '330',   // Asia/Kolkata. Delivery dates/times are interpreted in this offset.
+  delivery_fee: '100',              // rupees the customer pays for delivery; the platform books the rider
   auto_complete_hours: '24',        // delivered orders complete automatically after this long
 };

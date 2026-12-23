@@ -23,13 +23,13 @@ function profileFields(b = {}) {
       <label class="field"><span>Contact number</span><input type="tel" name="phone" value="${b.phone || ''}" inputmode="tel" required autocomplete="tel"><small class="hint">Shared with a customer only after they book you.</small></label>
       <fieldset class="field" data-field="type"><legend>Bakery type</legend>${chips('type', [['shop', 'Bakery shop'], ['home', 'Home baker']], [b.type || 'shop'], { radio: true })}</fieldset>
     </div>
-    <div class="form-sec"><h2>Where you serve</h2>
+    <div class="form-sec"><h2>Where you serve</h2><p class="muted small">We arrange the rider for every delivery and send them to your address.</p>
       <div class="two">
         <label class="field"><span>City</span><select name="city_id" required>${options(cfg.cities.map((c) => [c.id, c.name]), cityId)}</select></label>
         <label class="field"><span>Your address</span><textarea name="address" maxlength="300" style="min-height:76px" required>${b.address || ''}</textarea><small class="hint">Home addresses are never shown publicly. Shop addresses are.</small></label>
       </div>
       <label class="checkline" data-field="serves_all_city"><input type="checkbox" name="serves_all_city" ${b.serves_all_city ? 'checked' : ''}><span>I can serve the whole city</span></label>
-      <div class="field" id="area-box" data-field="area_ids"><span>Areas you deliver to</span><input type="search" class="chip-search" placeholder="Search areas, e.g. Kondapur" aria-label="Search areas" data-chip-filter="#area-box .chips-holder"><div class="chips-holder area-chips">${areaChips(cityId, b.area_ids || [])}</div></div>
+      <div class="field" id="area-box" data-field="area_ids"><span>Areas you take orders from</span><input type="search" class="chip-search" placeholder="Search areas, e.g. Kondapur" aria-label="Search areas" data-chip-filter="#area-box .chips-holder"><div class="chips-holder area-chips">${areaChips(cityId, b.area_ids || [])}</div></div>
     </div>
     <div class="form-sec"><h2>What you make</h2>
       <fieldset class="field" data-field="categories"><legend>What you make <small class="hint" style="display:inline">cakes and other bakes</small></legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
@@ -51,10 +51,11 @@ function profileFields(b = {}) {
         <label class="field"><span>Notice you need (hours)</span><input type="number" name="lead_time_hours" min="2" max="720" value="${b.lead_time_hours ?? 24}" inputmode="numeric"></label>
         <label class="field"><span>Most orders per day</span><input type="number" name="max_orders_per_day" min="1" max="100" value="${b.max_orders_per_day ?? 5}" inputmode="numeric"></label>
       </div>
-      <fieldset class="field" data-field="offers_delivery"><legend>Fulfilment</legend>
-        <label class="checkline"><input type="checkbox" name="offers_delivery" ${b.offers_delivery ?? true ? 'checked' : ''}><span>I deliver</span></label>
-        <label class="checkline"><input type="checkbox" name="offers_pickup" ${b.offers_pickup ?? true ? 'checked' : ''}><span>Customers can pick up</span></label></fieldset>
-      <label class="field"><span>Delivery notes</span><textarea name="delivery_notes" maxlength="400" placeholder="Delivery radius, charges, timings…">${b.delivery_notes || ''}</textarea></label>
+      <label class="checkline" data-field="offers_pickup"><input type="checkbox" name="offers_pickup" ${b.offers_pickup ?? true ? 'checked' : ''}><span>Customers can also pick up from me</span></label>
+      <label class="field"><span>Pickup notes (optional)</span><textarea name="delivery_notes" maxlength="400" placeholder="Timings, parking, how to find you…">${b.delivery_notes || ''}</textarea></label>
+    </div>
+    <div class="form-sec"><h2>Getting paid</h2>
+      <label class="field"><span>Your UPI ID</span><input type="text" name="upi_id" value="${b.upi_id || ''}" maxlength="100" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="name@okaxis"><small class="hint">Customers pay on this website. After each order is completed, we send your money here. Please check it carefully.</small></label>
     </div>
     <div class="form-sec"><h2>Business hours</h2>${hoursHtml(b.hours || {})}</div>
     <div class="form-sec"><h2>Verification</h2>
@@ -71,8 +72,8 @@ function readProfile(f) {
     offers_egg: checked(f, 'offers_egg'), offers_eggless: checked(f, 'offers_eggless'),
     min_weight_kg: num(f, 'min_weight_kg'), min_order_amount: num(f, 'min_order_amount'), price_from_per_kg: num(f, 'price_from_per_kg'),
     pricing_notes: val(f, 'pricing_notes') || null, lead_time_hours: num(f, 'lead_time_hours'), max_orders_per_day: num(f, 'max_orders_per_day'),
-    offers_delivery: checked(f, 'offers_delivery'), offers_pickup: checked(f, 'offers_pickup'),
-    delivery_notes: val(f, 'delivery_notes') || null, hours: readHours(f), license_no: val(f, 'license_no') || null,
+    offers_pickup: checked(f, 'offers_pickup'),
+    delivery_notes: val(f, 'delivery_notes') || null, hours: readHours(f), license_no: val(f, 'license_no') || null, upi_id: val(f, 'upi_id') || null,
   };
 }
 
@@ -129,7 +130,7 @@ export function registerBakery(route) {
         ['booked', 'Booked', 'The customer chose you.'], ['closed', 'Closed', 'No longer open for quotes.'], ['declined', 'Declined', 'You passed on these.'],
       ];
       const row = (r) => h`<a class="card req" href="#/bakery/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph"></div>`}
-        <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${r.my_quote ? h`<b>${money(r.my_quote.total)}</b>` : ''}</div>
+        <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${r.my_quote ? h`<b>${money(r.my_quote.cake_price)}</b>` : ''}</div>
           <div class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${EGG[r.egg_pref]} · ${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}</div>
           <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.budget ? h`<span class="badge">Budget ${money(r.budget)}</span>` : ''}<span class="meta">${r.bucket === 'new' ? `Quote by ${fmtDateTime(r.quotes_close_at)}` : `Received ${ago(r.received_at)}`}</span></div></div></a>`;
       return { html: h`<section class="page mid">${head()}
@@ -141,7 +142,7 @@ export function registerBakery(route) {
       const orders = await GET('/api/orders');
       const active = orders.filter((o) => !['completed', 'cancelled'].includes(o.status));
       const past = orders.filter((o) => ['completed', 'cancelled'].includes(o.status));
-      const rows = (list) => h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Cake</th><th>Customer</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.cake_type} · ${o.flavor}<br><small class="muted">${o.area} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'}</small></td><td>${o.contact_name || '—'}</td><td>${money(o.total)}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>`;
+      const rows = (list) => h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Cake</th><th>Customer</th><th>You get</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.cake_type} · ${o.flavor}<br><small class="muted">${o.area} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'}</small></td><td>${o.contact_name || '—'}</td><td>${money(o.bakery_amount)}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>`;
       return { html: h`<section class="page mid">${head()}
         <h2>Upcoming &amp; in progress</h2>${active.length ? rows(active) : h`<div class="empty"><p>No active orders. Orders appear here once a customer accepts your quotation and completes their booking.</p></div>`}
         ${past.length ? h`<h2 style="margin-top:1.6rem">Past orders</h2>${rows(past)}` : ''}</section>` };
@@ -156,7 +157,7 @@ export function registerBakery(route) {
         <h2 style="margin-top:1.6rem">By month</h2>
         ${s.monthly.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Month</th><th>Completed orders</th><th>Total</th></tr></thead><tbody>${s.monthly.map((m) => h`<tr><td>${m.month}</td><td>${m.orders}</td><td>${money(m.total)}</td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>Nothing yet. Completed orders show here.</p></div>`}
         <p style="margin-top:1rem"><a href="#/reviews">See your reviews</a></p>
-        <p class="small muted">These figures are calculated from your own orders on this platform. Payments are settled directly between you and the customer.</p></section>` };
+        <p class="small muted">These figures are calculated from your own orders on this platform. Delivery charges are not included, because they pay for the rider we arrange.</p></section>` };
     }
 
     if (tab === 'availability') {
@@ -234,7 +235,7 @@ export function registerBakery(route) {
     return { html: h`<section class="page">
       <p><a href="#/bakery/dashboard">← Requests</a></p>
       <div class="page-head"><div><h1>${r.cake_type} · ${r.flavor}</h1><div class="status-line">${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
-        ${q?.status === 'submitted' ? h`<span class="badge final">Quotation sent: ${money(q.total)}</span>` : ''}</div>
+        ${q?.status === 'submitted' ? h`<span class="badge final">Quotation sent: ${money(q.cake_price)}</span>` : ''}</div>
       ${!approved ? statusNote(me) : ''}${bucketMsg || ''}
       <div class="two-col" style="margin-top:1rem"><div class="stack">
         <div class="card"><h2>The request</h2>${r.images.length ? imgs(r.images, 'refs big') : h`<p class="muted">No reference photo.</p>`}
@@ -254,16 +255,15 @@ export function registerBakery(route) {
           ${isItem(r.cake_type) ? h`<label class="field"><span>Number of pieces</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? ''}" inputmode="numeric" required></label>` : h`<label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${q?.confirmed_weight_kg ?? baseW}" inputmode="decimal" required></label>`}</div>
         ${isItem(r.cake_type) ? '' : h`<label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? Math.round(baseW * 10)}" inputmode="numeric"></label>`}
         <div class="field" data-field="breakdown"><span>Price breakdown</span><div class="price-lines" id="lines">${lines.map(line)}</div><button class="btn ghost sm" type="button" id="add-line">+ Add a line</button></div>
-        <div class="two"><label class="field" data-field="delivery_charge"><span>Delivery charge (₹)</span><input type="number" name="delivery_charge" min="0" step="10" value="${q?.delivery_charge ?? 0}" inputmode="numeric"></label>
-          <label class="field"><span>Preparation time (hours)</span><input type="number" name="prep_hours" min="1" max="720" value="${q?.prep_hours ?? d.defaults.lead_time_hours}" inputmode="numeric" required></label></div>
-        <fieldset class="field" data-field="offers_delivery"><legend>Fulfilment for this order</legend>
-          <label class="checkline"><input type="checkbox" name="offers_delivery" ${(q ? q.offers_delivery : d.defaults.offers_delivery) ? 'checked' : ''}><span>I can deliver${r.fulfilment === 'delivery' ? ' (the customer needs delivery)' : ''}</span></label>
+        <label class="field"><span>Preparation time (hours)</span><input type="number" name="prep_hours" min="1" max="720" value="${q?.prep_hours ?? d.defaults.lead_time_hours}" inputmode="numeric" required></label>
+        <fieldset class="field" data-field="offers_pickup"><legend>Delivery</legend>
+          <p class="small muted" style="margin:0">We arrange the rider and add the delivery charge for the customer. Quote only for the cake.</p>
           <label class="checkline"><input type="checkbox" name="offers_pickup" ${(q ? q.offers_pickup : d.defaults.offers_pickup) ? 'checked' : ''}><span>Customer can pick up${r.fulfilment === 'pickup' ? ' (the customer plans to pick up)' : ''}</span></label></fieldset>
         <label class="field"><span>Quotation valid for</span><select name="validity_hours">${options([[6, '6 hours'], [12, '12 hours'], [24, '24 hours'], [48, '2 days'], [72, '3 days'], [168, '7 days']], 24)}</select><small class="hint">It also ends when the cake is needed.</small></label>
         <label class="field"><span>Note to the customer (optional)</span><textarea name="notes" maxlength="800" style="min-height:70px">${q?.notes || ''}</textarea></label>
-        <div class="sticky-sum"><div><span class="muted small">Total payable</span><br><b id="tot">₹0</b></div><button class="btn primary" type="submit">${q?.status === 'submitted' ? 'Update quotation' : 'Send quotation'}</button></div>
+        <div class="sticky-sum"><div><span class="muted small">Cake price</span><br><b id="tot">₹0</b></div><button class="btn primary" type="submit">${q?.status === 'submitted' ? 'Update quotation' : 'Send quotation'}</button></div>
         <div class="row" style="margin-top:.8rem">${q?.status === 'submitted' ? h`<button class="btn ghost sm" type="button" id="withdraw">Withdraw quotation</button>` : ''}${!q || q.status !== 'accepted' ? h`<button class="btn ghost sm" type="button" id="decline">Decline this request</button>` : ''}</div>
-      </form>` : h`<div class="card"><h2>Your quotation</h2>${q ? h`<p><b>${money(q.total)}</b> total (${money(q.cake_price)} cake${q.delivery_charge ? ` + ${money(q.delivery_charge)} delivery` : ''}) · ${q.status.replace('_', ' ')}</p>` : h`<p class="muted">You didn’t send a quotation for this request.</p>`}</div>`}</div></div></section>`,
+      </form>` : h`<div class="card"><h2>Your quotation</h2>${q ? h`<p><b>${money(q.cake_price)}</b> · ${q.status.replace('_', ' ')}</p>` : h`<p class="muted">You didn’t send a quotation for this request.</p>`}</div>`}</div></div></section>`,
     setup: (app) => {
       app.addEventListener('click', zoom);
       $('#ask', app)?.addEventListener('click', async () => {
@@ -274,7 +274,7 @@ export function registerBakery(route) {
       const f = $('#qf', app); if (!f) return;
       const L = $('#lines', app);
       const read = () => $$('.line', L).map((x) => ({ label: $('[data-l=label]', x).value.trim(), amount: $('[data-l=amount]', x).value })).filter((x) => x.label || x.amount !== '');
-      const total = () => { const t = read().reduce((s, x) => s + (Number(x.amount) || 0), 0) + (checked(f, 'offers_delivery') ? Number(val(f, 'delivery_charge')) || 0 : 0); $('#tot', app).textContent = money(t); };
+      const total = () => { const t = read().reduce((s, x) => s + (Number(x.amount) || 0), 0); $('#tot', app).textContent = money(t); };
       const dn = () => { $('#dn-wrap', app).style.display = val(f, 'feasibility') === 'with_changes' ? '' : 'none'; };
       f.addEventListener('input', total); f.addEventListener('change', () => { total(); dn(); }); total(); dn();
       $('#add-line', app).addEventListener('click', () => { if ($$('.line', L).length < 12) { L.insertAdjacentHTML('beforeend', line({ label: '', amount: '' }).s); $$('[data-l=label]', L).at(-1).focus(); } });
@@ -286,8 +286,8 @@ export function registerBakery(route) {
           if (breakdown.some((x) => !x.label || Number.isNaN(x.amount))) { const m = 'Each price line needs a name and an amount.'; throw new ApiError(400, m, { breakdown: m }); }
           await POST(`/api/bakery/requests/${params.id}/quote`, {
             feasibility: val(f, 'feasibility'), design_note: val(f, 'design_note') || null, breakdown,
-            delivery_charge: num(f, 'delivery_charge') ?? 0, confirmed_flavor: val(f, 'confirmed_flavor'), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
-            confirmed_servings: num(f, 'confirmed_servings'), prep_hours: num(f, 'prep_hours'), offers_delivery: checked(f, 'offers_delivery'),
+            confirmed_flavor: val(f, 'confirmed_flavor'), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
+            confirmed_servings: num(f, 'confirmed_servings'), prep_hours: num(f, 'prep_hours'),
             offers_pickup: checked(f, 'offers_pickup'), validity_hours: Number(val(f, 'validity_hours')), notes: val(f, 'notes') || null,
           });
           toast('Quotation sent to the customer.'); go(`#/bakery/requests/${params.id}`);

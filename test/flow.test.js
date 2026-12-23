@@ -231,14 +231,15 @@ test('privacy: bakeries see cake details only; reference images are access-contr
 });
 
 test('bakeries quote independently with validated pricing', async () => {
-  const base = { feasibility: 'yes', breakdown: [{ label: 'Cake (1.2 kg)', amount: 1500 }, { label: 'Design', amount: 400 }], delivery_charge: 100,
+  const base = { feasibility: 'yes', breakdown: [{ label: 'Cake (1.2 kg)', amount: 1500 }, { label: 'Design', amount: 400 }], delivery_charge: 9999, // ignored: the platform sets the delivery charge
+   
     confirmed_flavor: 'Vanilla', confirmed_weight_kg: 1.2, confirmed_servings: 12, prep_hours: 24, offers_delivery: true, offers_pickup: true, validity_hours: 24, notes: 'Happy to make this!' };
   // missing price lines
   const bad = await ctx.b[0].post(`/api/bakery/requests/${ctx.requestId}/quote`, { ...base, breakdown: [] });
   assert.equal(bad.status, 400);
   const q1 = await ctx.b[0].post(`/api/bakery/requests/${ctx.requestId}/quote`, base);
   assert.equal(q1.status, 200, JSON.stringify(q1.data));
-  const q2 = await ctx.b[1].post(`/api/bakery/requests/${ctx.requestId}/quote`, { ...base, feasibility: 'with_changes', design_note: 'Simpler topper', breakdown: [{ label: 'Cake', amount: 1300 }], delivery_charge: 80 });
+  const q2 = await ctx.b[1].post(`/api/bakery/requests/${ctx.requestId}/quote`, { ...base, feasibility: 'with_changes', design_note: 'Simpler topper', breakdown: [{ label: 'Cake', amount: 1300 }] });
   assert.equal(q2.status, 200);
   // unmatched bakery cannot quote
   assert.equal((await ctx.b[2].post(`/api/bakery/requests/${ctx.requestId}/quote`, base)).status, 404);
@@ -249,7 +250,7 @@ test('bakeries quote independently with validated pricing', async () => {
   assert.equal(cmp.status, 200);
   assert.equal(cmp.data.quotes.length, 2);
   const totals = cmp.data.quotes.map((q) => q.total).sort((a, b) => a - b);
-  assert.deepEqual(totals, [1380, 2000], 'server computes totals from the breakdown');
+  assert.deepEqual(totals, [1400, 2000], 'server adds its own delivery charge to the breakdown');
   assert.equal(cmp.data.counts.matched, 2);
   ctx.quotes = Object.fromEntries(cmp.data.quotes.map((q) => [q.total, q]));
 });
@@ -264,7 +265,7 @@ test('accept -> booking -> confirmed order; other quotes released', async () => 
   assert.equal(pending.data.order.status, 'pending_booking');
   assert.equal((await ctx.b[0].get(`/api/orders/${ctx.orderId}`)).status, 403);
   // can't accept a second quote while one is awaiting booking
-  assert.equal((await ctx.cust.post(`/api/quotations/${ctx.quotes[1380].id}/accept`)).status, 409);
+  assert.equal((await ctx.cust.post(`/api/quotations/${ctx.quotes[1400].id}/accept`)).status, 409);
   // booking validation
   const noAddr = await ctx.cust.post(`/api/orders/${ctx.orderId}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya', contact_phone: '9876500001', payment_method: 'pay_later' });
   assert.equal(noAddr.status, 400);
@@ -280,6 +281,7 @@ test('accept -> booking -> confirmed order; other quotes released', async () => 
   const bo = await ctx.b[0].get(`/api/orders/${ctx.orderId}`);
   assert.equal(bo.status, 200);
   assert.equal(bo.data.customer.phone, '9876500001');
+  assert.ok(!JSON.stringify(bo.data).includes('Rose Villa'), 'the address is for the rider, not the bakery');
   // the losing bakery learns the request went elsewhere, and cannot view that order
   assert.equal((await ctx.b[1].get(`/api/orders/${ctx.orderId}`)).status, 403);
   const cmp = await ctx.cust.get(`/api/requests/${ctx.requestId}`);
@@ -288,10 +290,23 @@ test('accept -> booking -> confirmed order; other quotes released', async () => 
 
 test('order tracking, completion, review, reply', async () => {
   assert.equal((await ctx.cust.post(`/api/orders/${ctx.orderId}/status`, {})).status, 403, 'customers cannot advance orders');
-  const steps = [];
-  for (let i = 0; i < 4; i++) steps.push((await ctx.b[0].post(`/api/orders/${ctx.orderId}/status`, {})).data.status);
-  assert.deepEqual(steps, ['preparing', 'ready', 'out_for_delivery', 'delivered']);
-  assert.equal((await ctx.b[0].post(`/api/orders/${ctx.orderId}/status`, {})).status, 400);
+  const step = async (who) => { const r = await who.post(`/api/orders/${ctx.orderId}/status`, {}); return r.data.status || r.status; };
+  assert.equal(await step(ctx.admin), 403, 'the bakery does the baking steps');
+  assert.equal(await step(ctx.b[0]), 'preparing');
+  assert.equal(await step(ctx.b[0]), 'ready');
+  // The cake can't leave until our team has booked a rider.
+  assert.equal(await step(ctx.b[0]), 400);
+  assert.equal((await ctx.admin.get('/api/admin/overview')).data.riders_needed, 1);
+  assert.equal((await ctx.admin.get('/api/admin/deliveries')).data[0].id, ctx.orderId);
+  const rider = { name: 'Ravi', phone: '9000011111', link: 'https://track.example/1' };
+  assert.equal((await ctx.b[0].post(`/api/admin/orders/${ctx.orderId}/rider`, rider)).status, 403);
+  assert.equal((await ctx.admin.post(`/api/admin/orders/${ctx.orderId}/rider`, { ...rider, link: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await ctx.admin.post(`/api/admin/orders/${ctx.orderId}/rider`, rider)).status, 200);
+  assert.deepEqual((await ctx.cust.get(`/api/orders/${ctx.orderId}`)).data.rider, rider);
+  assert.equal(await step(ctx.b[0]), 'out_for_delivery');
+  assert.equal(await step(ctx.b[0]), 403, 'only our team marks a delivery as delivered');
+  assert.equal(await step(ctx.admin), 'delivered');
+  assert.equal(await step(ctx.admin), 400);
   const rv0 = await ctx.cust.post(`/api/orders/${ctx.orderId}/review`, { rating: 5, title: 'Lovely', body: 'Looked just like the photo.' });
   assert.equal(rv0.status, 200);
   assert.equal((await ctx.cust.post(`/api/orders/${ctx.orderId}/review`, { rating: 4 })).status, 409, 'one review per order');
@@ -301,7 +316,7 @@ test('order tracking, completion, review, reply', async () => {
   assert.ok(done.data.events.length >= 6);
   // pilot: no commission is charged
   const stats = await ctx.b[0].get('/api/bakery/stats');
-  assert.equal(stats.data.earnings.earned, 2000);
+  assert.equal(stats.data.earnings.earned, 1900);
   assert.equal(stats.data.earnings.commission, 0);
   // review shows publicly with an abbreviated name and real aggregate stats
   const bakeryId = done.data.bakery.id;

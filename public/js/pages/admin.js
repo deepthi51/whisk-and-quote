@@ -1,9 +1,9 @@
 // Administrator console: overview, bakery verification, accounts, requests, orders, disputes, reviews, settings, cities.
-import { render, h, state, GET, POST, PUT, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtDateTime, ago, submitting, val, checked, toast, dialog, statusBadge, STATUS_LABEL } from '../core.js';
+import { render, h, state, GET, POST, PUT, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, checked, toast, dialog, statusBadge, STATUS_LABEL, PAY_LABEL } from '../core.js';
 import { options, tabs, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
-const SECTIONS = [['', 'Overview'], ['bakeries', 'Bakeries'], ['requests', 'Requests'], ['orders', 'Orders'], ['disputes', 'Disputes'], ['users', 'Accounts'], ['reviews', 'Reviews'], ['settings', 'Settings'], ['cities', 'Cities']];
+const SECTIONS = [['', 'Overview'], ['bakeries', 'Bakeries'], ['requests', 'Requests'], ['orders', 'Orders'], ['deliveries', 'Deliveries'], ['payments', 'Payments'], ['disputes', 'Disputes'], ['users', 'Accounts'], ['reviews', 'Reviews'], ['settings', 'Settings'], ['cities', 'Cities']];
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const BK_STATUS = { pending: ['pending_booking', 'Pending'], approved: ['confirmed', 'Approved'], rejected: ['cancelled', 'Rejected'], suspended: ['cancelled', 'Suspended'] };
 const bkBadge = (s) => statusBadge(BK_STATUS[s]?.[0] || s, BK_STATUS[s]?.[1] || s);
@@ -19,6 +19,9 @@ const load = {
     const o = await GET('/api/admin/overview');
     const attention = [
       o.bakeries.pending && h`<a class="note-box" href="#/admin/bakeries?status=pending" style="text-decoration:none"><b>${o.bakeries.pending}</b> bakery registration${o.bakeries.pending === 1 ? '' : 's'} awaiting verification</a>`,
+      o.riders_needed && h`<a class="note-box" href="#/admin/deliveries" style="text-decoration:none"><b>${o.riders_needed}</b> order${o.riders_needed === 1 ? ' needs' : 's need'} a rider</a>`,
+      o.refunds_due && h`<a class="note-box" href="#/admin/payments" style="text-decoration:none"><b>${o.refunds_due}</b> refund${o.refunds_due === 1 ? '' : 's'} to send</a>`,
+      o.payouts_due && h`<a class="note-box" href="#/admin/payments" style="text-decoration:none"><b>${o.payouts_due}</b> bakery payment${o.payouts_due === 1 ? '' : 's'} to send</a>`,
       o.open_reports && h`<a class="note-box" href="#/admin/disputes" style="text-decoration:none"><b>${o.open_reports}</b> open report${o.open_reports === 1 ? '' : 's'} or dispute${o.open_reports === 1 ? '' : 's'}</a>`,
       o.requests.unmatched && h`<a class="note-box info" href="#/admin/requests" style="text-decoration:none"><b>${o.requests.unmatched}</b> request${o.requests.unmatched === 1 ? ' has' : 's have'} no matching bakery. These are gaps to recruit for.</a>`,
     ].filter(Boolean);
@@ -96,8 +99,33 @@ const load = {
   async orders({ query }) {
     const list = await GET('/api/admin/orders' + (query.status ? `?status=${encodeURIComponent(query.status)}` : ''));
     return { html: shell('orders', h`<form class="filters" id="flt"><label class="sr" for="st">Status</label><select id="st" name="status">${options([['', 'All orders'], ...['pending_booking', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'completed', 'cancelled'].map((s) => [s, STATUS_LABEL[s]])], query.status || '')}</select><button class="btn dark sm" type="submit">Filter</button></form>
-      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>#</th><th>Customer</th><th>Bakery</th><th>For</th><th>Total</th><th>Payment</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td>${o.id}</td><td>${o.customer_name}</td><td>${o.bakery_name} ${demoBadge(o.is_demo)}</td><td class="nowrap">${fmtDate(o.delivery_date)}</td><td>${money(o.total)}</td><td>${o.payment_status}</td><td>${statusBadge(o.status)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>No orders.</p></div>`}`),
+      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>#</th><th>Customer</th><th>Bakery</th><th>For</th><th>Total</th><th>Payment</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td>${o.id}</td><td>${o.customer_name}</td><td>${o.bakery_name} ${demoBadge(o.is_demo)}</td><td class="nowrap">${fmtDate(o.delivery_date)}</td><td>${money(o.total)}</td><td>${PAY_LABEL[o.payment_status] || o.payment_status}</td><td>${statusBadge(o.status)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>No orders.</p></div>`}`),
     setup: (app) => $('#flt', app).addEventListener('submit', (e) => { e.preventDefault(); go(`#/admin/orders?status=${encodeURIComponent(val(e.target, 'status'))}`); }) };
+  },
+
+  async deliveries() {
+    const list = await GET('/api/admin/deliveries');
+    return { html: shell('deliveries', h`<p class="muted">Orders that need to reach a customer, soonest first. Open one to see both addresses and add the rider.</p>
+      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Needed</th><th>From</th><th>To</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.bakery_name}<br><small class="muted">${o.bakery_address}</small></td><td>${o.area}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td>${o.rider_name || h`<span class="badge warn">Not booked</span>`}</td><td><a href="#/orders/${o.id}">${o.rider_name ? 'Open' : 'Book rider'}</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><h2>No deliveries</h2><p>Confirmed delivery orders appear here.</p></div>`}`) };
+  },
+
+  async payments() {
+    const d = await GET('/api/admin/payments');
+    return { html: shell('payments', h`${d.enabled ? '' : h`<p class="note-box">Online payment is off. Customers pay when they get the cake until the Razorpay keys are added.</p>`}
+      <h2>Refunds to send</h2>${d.refunds.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Order</th><th>Customer</th><th>Amount</th><th>Why</th><th></th></tr></thead><tbody>${d.refunds.map((p) => h`<tr><td><a href="#/orders/${p.order_id}">#${p.order_id}</a></td><td>${p.customer_name}</td><td>${money(p.amount)}</td><td>${p.cancel_reason || 'Paid twice'}${p.cancelled_by ? h`<br><small class="muted">Cancelled by ${p.cancelled_by}</small>` : ''}</td><td><button class="btn primary sm" data-refund="${p.id}" data-amt="${money(p.amount)}" data-who="${p.customer_name}">Refund</button></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>No refunds to send.</p></div>`}
+      <h2 style="margin-top:1.6rem">Bakeries to pay</h2><p class="muted small">Send the money from your UPI or bank app first, then mark it here. This page doesn’t move money to bakeries.</p>
+      ${d.payouts.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Order</th><th>Bakery</th><th>UPI ID</th><th>Amount</th><th></th></tr></thead><tbody>${d.payouts.map((p) => h`<tr><td><a href="#/orders/${p.order_id}">#${p.order_id}</a>${p.has_report ? h`<br><span class="badge warn">Open report</span>` : ''}</td><td>${p.bakery_name}<br><small class="muted">${p.phone}</small></td><td>${p.upi_id || h`<span class="muted">Not added</span>`}</td><td>${money(p.amount)}</td><td><button class="btn dark sm" data-payout="${p.order_id}" data-amt="${money(p.amount)}" data-who="${p.bakery_name}">Mark as paid</button></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>No bakeries to pay. Paid orders appear here once they’re completed.</p></div>`}
+      ${d.paid.length ? h`<h2 style="margin-top:1.6rem">Paid to bakeries</h2><div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Order</th><th>Bakery</th><th>Amount</th><th>Reference</th></tr></thead><tbody>${d.paid.map((p) => h`<tr><td class="nowrap">${fmtDate(p.payout_at)}</td><td><a href="#/orders/${p.order_id}">#${p.order_id}</a></td><td>${p.bakery_name}</td><td>${money(p.amount)}</td><td>${p.reference || ''}</td></tr>`)}</tbody></table></div>` : ''}`),
+    setup: (app) => app.addEventListener('click', async (e) => {
+      const rf = e.target.closest('[data-refund]'); const po = e.target.closest('[data-payout]');
+      try {
+        if (rf && await dialog({ title: `Refund ${rf.dataset.amt}?`, body: `Razorpay will send it back to ${rf.dataset.who}. This can’t be undone.`, confirm: 'Send refund' })) { rf.disabled = true; await POST(`/api/admin/payments/${rf.dataset.refund}/refund`); toast('Refund sent.'); render(); }
+        if (po) {
+          const ref = await dialog({ title: `Paid ${po.dataset.who} ${po.dataset.amt}?`, body: 'Only mark this after you’ve sent the money.', confirm: 'Yes, I’ve paid them', input: { label: 'UPI or bank reference (optional)' } });
+          if (ref !== null) { await POST(`/api/admin/orders/${po.dataset.payout}/payout`, { reference: ref || null }); toast('Marked as paid. The bakery has been told.'); render(); }
+        }
+      } catch (er) { if (rf) rf.disabled = false; toast(er.message, 'error'); }
+    }) };
   },
 
   async disputes({ query }) {
@@ -155,7 +183,7 @@ const load = {
         ${toggle('subscriptions_enabled', 'Optional bakery subscriptions', 'Lets bakeries choose a paid plan (managed below).')}
         ${toggle('promoted_enabled', 'Promoted listings', 'Promoted bakeries are listed first and always labelled “Promoted”.')}
         <h2 style="margin-top:1.4rem">Marketplace rules</h2>
-        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
+        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('delivery_fee', 'Delivery charge (₹)', 0, 5000)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
         <button class="btn primary" type="submit">Save settings</button></form>
       ${state.config.demo_mode ? h`<div class="card"><h2>Demonstration data</h2><p class="muted small">Sample bakeries, quotations and reviews are labelled “Demo”. Remove them before going live.</p><button class="btn danger sm" id="clear-demo">Delete all demo data</button></div>` : ''}
       </div><div class="stack"><div class="card"><h2>Subscription plans</h2><p class="muted small">Plans take effect only when subscriptions are switched on.</p><div class="stack">${plans.map(planRow)}</div>
@@ -165,7 +193,7 @@ const load = {
       const f = $('#sf', app);
       f.addEventListener('submit', (e) => { e.preventDefault(); submitting(f, async () => {
         const body = {}; for (const n of ['pilot_free', 'commission_enabled', 'subscriptions_enabled', 'promoted_enabled']) body[n] = checked(f, n);
-        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'auto_complete_hours']) body[n] = Number(val(f, n));
+        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'delivery_fee', 'auto_complete_hours']) body[n] = Number(val(f, n));
         await PUT('/api/admin/settings', body); toast('Settings saved.'); }); });
       app.addEventListener('submit', (e) => {
         const p = e.target.closest('form.plan'); const np = e.target.closest('#np');
