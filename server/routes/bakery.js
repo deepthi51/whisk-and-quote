@@ -200,7 +200,7 @@ export default function (app) {
     if (d.feasibility === 'with_changes' && !d.design_note) f.design_note = 'Explain what you would change about the design.';
     if (request.fulfilment === 'pickup' && !d.offers_pickup) f.offers_pickup = 'The customer plans to pick this order up.';
     const hoursLeft = (new Date(request.delivery_ts).getTime() - Date.now()) / 3600_000;
-    if (d.prep_hours > hoursLeft) f.prep_hours = 'Preparation time is longer than the time left before the required date.';
+    if (d.prep_hours > hoursLeft - 1) f.prep_hours = hoursLeft < 2 ? 'This order is due too soon to quote.' : `This order is due in ${Math.floor(hoursLeft)} hours. Enter ${Math.floor(hoursLeft - 1)} or less, so the customer has time to accept.`;
     if (isBakedItem(request.cake_type)) {
       // Brownies, cookies… are quoted in pieces; weight is not used.
       d.confirmed_weight_kg = 0;
@@ -213,7 +213,8 @@ export default function (app) {
     if (first) throw badRequest(f[first], f);
 
     const delivery = settingNum('delivery_fee') || 0;
-    const validUntil = new Date(Math.min(Date.now() + d.validity_hours * 3600_000, new Date(request.delivery_ts).getTime())).toISOString();
+    // The customer can accept only while the baker still has the full preparation time left.
+    const validUntil = new Date(Math.min(Date.now() + d.validity_hours * 3600_000, new Date(request.delivery_ts).getTime() - d.prep_hours * 3600_000)).toISOString();
     const existing = get('SELECT * FROM quotations WHERE request_id = ? AND bakery_id = ?', request.id, req.bakery.id);
     if (existing?.status === 'accepted') throw conflict('The customer has already accepted your quotation.');
     const isDemo = req.bakery.is_demo ? 1 : 0;

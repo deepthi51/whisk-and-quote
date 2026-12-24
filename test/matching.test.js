@@ -115,3 +115,22 @@ test('a baker who picked the old “Cupcakes / dessert table” gets cupcake req
   assert.ok(await b.sees(r.id));
   await b.suspend();
 });
+
+test('an accepted quote always leaves the baker the preparation time they asked for', async () => {
+  const b = await bakery({ lead_time_hours: 2 }); await b.approve();
+  const H = 3600_000;
+  const at = (hours) => { const ist = new Date(Date.now() + hours * H + 5.5 * H).toISOString(); return { delivery_date: ist.slice(0, 10), delivery_time: ist.slice(11, 16) }; };
+  const quote = (id, prep) => b.call('POST', `/api/bakery/requests/${id}/quote`, { feasibility: 'yes', breakdown: [{ label: 'Cake', amount: 900 }], confirmed_flavor: 'Vanilla', confirmed_weight_kg: 1, prep_hours: prep, offers_pickup: true, validity_hours: 168 });
+  const near = (iso, hours) => Math.abs((new Date(iso) - Date.now()) / H - hours) < 0.1;
+
+  const r = await ask(at(52));
+  const view = await b.sees(r.id);
+  assert.ok(near(view.quotes_close_at, 28), 'bakers quote until a day before');
+  await quote(r.id, 30);
+  assert.ok(near((await b.sees(r.id)).my_quote.valid_until, 22), 'the customer can accept until 30 hours before');
+
+  const soon = await ask(at(14));
+  assert.ok(near((await b.sees(soon.id)).quotes_close_at, 7), 'short notice: half of the time left');
+  await assert.rejects(quote(soon.id, 14), /so the customer has time to accept/);
+  await b.suspend();
+});
