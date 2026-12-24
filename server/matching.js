@@ -41,14 +41,21 @@ function whyNot(b, request) {
 // An area that isn't switched on (one a customer typed because it wasn't listed) has no bakeries yet,
 // so the request goes to bakeries across the whole city; each can still decline.
 const isListed = (areaId) => get('SELECT active FROM areas WHERE id = ?', areaId)?.active === 1;
-const servesArea = (b, areaId) => !!b.serves_all_city || !isListed(areaId)
+export const servesArea = (b, areaId) => !!b.serves_all_city || !isListed(areaId)
   || !!get('SELECT 1 FROM bakery_areas WHERE bakery_id = ? AND area_id = ?', b.id, areaId);
 
 /**
- * Returns every approved bakery that serves the area and passes all hard requirements, with a relevance score.
+ * Returns the approved bakeries to send a request to, with a relevance score.
+ * Bakeries that serve the area come first. If there are none, or all of them declined, able bakeries across the
+ * city are asked, because we arrange the rider. Pickup orders stay in the area.
  */
 export function findMatches(request) {
-  const chosen = cityBakeries(request.city_id).filter((b) => servesArea(b, request.area_id) && !whyNot(b, request));
+  const able = cityBakeries(request.city_id).filter((b) => !whyNot(b, request));
+  const local = able.filter((b) => servesArea(b, request.area_id));
+  const sent = all('SELECT bakery_id, status FROM request_recipients WHERE request_id = ?', request.id);
+  const declined = new Set(sent.filter((s) => s.status === 'declined').map((s) => s.bakery_id));
+  const someoneHasIt = sent.length > declined.size || local.some((b) => !declined.has(b.id));
+  const chosen = someoneHasIt || request.fulfilment === 'pickup' ? local : able;
 
   const stats = bakeryStats(chosen.map((b) => b.id));
   return chosen.map((b) => {

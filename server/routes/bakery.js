@@ -7,7 +7,7 @@ import { saveUpload, deleteFile } from '../files.js';
 import { j, notify, addHours } from '../util.js';
 import { requestForBakery, quoteView, areaNames } from '../views.js';
 import { isBakedItem } from '../constants.js';
-import { distributeOpen, missedRequests } from '../matching.js';
+import { distributeOpen, missedRequests, servesArea } from '../matching.js';
 import { keyFor } from '../otp.js';
 
 function recipientFor(req) {
@@ -150,6 +150,7 @@ export default function (app) {
       const rec = { status: row.recipient_status };
       return {
         ...requestForBakery(row), images: requestForBakery(row).images.slice(0, 1), received_at: row.received_at,
+        outside_areas: !servesArea(req.bakery, row.area_id),
         recipient_status: row.recipient_status, bucket: bucketOf(rec, row, quote),
         my_quote: quote ? { id: quote.id, status: quote.status, cake_price: quote.cake_price, valid_until: quote.valid_until } : null,
       };

@@ -69,7 +69,7 @@ after(() => { proc?.kill(); fs.rmSync(dataDir, { recursive: true, force: true })
 
 test('a request outside the baker’s areas is explained, and arrives once the area is added', async () => {
   const b = await bakery({ area_ids: [area('Kukatpally')], categories: ['Cupcakes'] }); await b.approve();
-  const r = await ask({ cake_type: 'Cupcakes', weight_kg: null, servings: 50, area_id: area('Sainikpuri') });
+  const r = await ask({ cake_type: 'Cupcakes', weight_kg: null, servings: 50, area_id: area('Sainikpuri'), fulfilment: 'pickup' });
   assert.equal(r.matched, 0);
   assert.deepEqual(await b.missed(), [{ reason: 'area', count: 1, details: ['Sainikpuri'] }]);
   await b.save({ area_ids: [area('Kukatpally'), area('Sainikpuri')] });
@@ -133,4 +133,19 @@ test('an accepted quote always leaves the baker the preparation time they asked 
   assert.ok(near((await b.sees(soon.id)).quotes_close_at, 7), 'short notice: half of the time left');
   await assert.rejects(quote(soon.id, 14), /so the customer has time to accept/);
   await b.suspend();
+});
+
+test('with no baker in the area the rest of the city is asked, but local bakers go first', async () => {
+  const far = await bakery({ area_ids: [area('Kukatpally')] }); await far.approve();
+  const near = await ask();
+  assert.equal(near.matched, 1);
+  assert.equal((await far.sees(near.id)).outside_areas, true);
+  const local = await bakery(); await local.approve();
+  assert.ok(await local.sees(near.id), 'a local baker who joins later still gets it');
+  const r = await ask();
+  assert.equal(r.matched, 1);
+  assert.ok(await local.sees(r.id)); assert.equal(await far.sees(r.id), undefined);
+  await local.call('POST', `/api/bakery/requests/${r.id}/decline`, { reason: 'Too busy' });
+  await customer('POST', `/api/requests/${r.id}/rematch`);
+  assert.ok(await far.sees(r.id), 'asked once every local baker has declined');
 });
