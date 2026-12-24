@@ -152,7 +152,7 @@ dl.kv { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; margin
 .quote { display: grid; gap: .9rem; position: relative; }
 .quote.best { border-color: var(--berry); box-shadow: 0 0 0 2px var(--berry-t), var(--shadow); }
 .quote .head { display: flex; gap: .75rem; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
-.quote .price { text-align: right; } .quote .price .big { font: 700 1.7rem/1 var(--f-display); } .quote .price small { color: var(--ink-3); display: block; }
+.quote .price { text-align: right; } .quote .price .big { font: 700 1.7rem/1.2 var(--f-display); margin-top: .3rem; } .quote .price small { color: var(--ink-3); display: block; }
 .facts { display: grid; gap: .5rem .8rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); font-size: .9rem; margin: 0; } .facts dt { color: var(--ink-3); font-size: .78rem; } .facts dd { margin: 0; font-weight: 600; }
 .breakdown { width: 100%; border-collapse: collapse; font-size: .9rem; } .breakdown td { padding: .25rem 0; border-bottom: 1px dotted var(--line); } .breakdown td:last-child { text-align: right; } .breakdown tr.sum td { border-bottom: 0; font-weight: 700; padding-top: .45rem; }
 .tags { display: flex; gap: .35rem; flex-wrap: wrap; }
@@ -195,7 +195,7 @@ table.data { width: 100%; border-collapse: collapse; font-size: .9rem; } table.d
 .hours { display: grid; gap: .4rem; } .hrow { display: grid; grid-template-columns: 2.6rem auto 1fr 1fr; gap: .5rem; align-items: center; } .hrow .checkline { margin: 0; } .hrow input[type=time] { min-height: 40px; padding: .4rem .5rem; }
 .chips-holder { margin-top: .2rem; }
 .kv-tight { margin: .3rem 0 0; } .hl { background: var(--butter); border-radius: 4px; padding: 0 .25rem; }
-.status-line { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.status-line { margin-top: .5rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .mismatch { color: var(--warn); font-weight: 700; }
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; }
 .pill-list { display: flex; flex-wrap: wrap; gap: .4rem; }

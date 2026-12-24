@@ -94,6 +94,7 @@ const missedHtml = (list) => (list.length ? h`<div class="card flat" style="marg
   <div class="row">${list.some((m) => !['paused', 'day_off'].includes(m.reason)) ? h`<a class="btn sm" href="#/bakery/dashboard?tab=profile">Change my profile</a>` : ''}${list.some((m) => ['paused', 'day_off'].includes(m.reason)) ? h`<a class="btn sm" href="#/bakery/dashboard?tab=availability">Change my availability</a>` : ''}</div>
   <p class="small muted" style="margin:.6rem 0 0">Once you save a change, open requests that fit appear here straight away.</p></div>` : '');
 
+const CUSTOM = 'custom'; // "Another flavour…" in the quote form
 const TABS = [['requests', 'Requests'], ['orders', 'Orders'], ['earnings', 'Earnings'], ['availability', 'Availability'], ['profile', 'Profile & photos']];
 
 export function registerBakery(route) {
@@ -258,6 +259,9 @@ export function registerBakery(route) {
       closed: h`<div class="note-box">This request is closed. ${q?.status === 'not_selected' ? 'The customer chose another bakery.' : 'No more quotations can be sent.'}</div>`,
       declined: h`<div class="note-box">You declined this request${d.decline_reason ? `: ${d.decline_reason}` : ''}.</div>`,
     }[d.bucket];
+    // The customer's flavour first, then the baker's own, then the rest of the site's list.
+    const flavor = q?.confirmed_flavor || (r.flavor === 'Any flavour' ? '' : r.flavor);
+    const flavors = [...new Set([flavor, ...d.defaults.flavors, ...state.config.flavors])].filter((x) => x && x !== 'Other / custom');
     return { html: h`<section class="page">
       <p><a href="#/bakery/dashboard">← Requests</a></p>
       <div class="page-head"><div><h1>${typeName(r.cake_type)} · ${r.flavor}</h1><div class="status-line">${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
@@ -277,7 +281,8 @@ export function registerBakery(route) {
         <p class="muted small">This is a final price the customer can accept. Be sure you can make it.</p>
         <fieldset class="field" data-field="feasibility"><legend>Can you make this design?</legend>${chips('feasibility', [['yes', 'Yes, as shown'], ['with_changes', 'Yes, with changes']], [q?.feasibility || 'yes'], { radio: true })}</fieldset>
         <label class="field" id="dn-wrap" data-field="design_note"><span>What would you change? <small class="hint" style="display:inline">(required if with changes)</small></span><textarea name="design_note" maxlength="600" style="min-height:70px">${q?.design_note || ''}</textarea></label>
-        <div class="two"><label class="field"><span>Flavour you’ll make</span><input type="text" name="confirmed_flavor" value="${q?.confirmed_flavor || (r.flavor === 'Any flavour' ? '' : r.flavor)}" maxlength="60" required></label>
+        <div class="two"><div class="field" data-field="confirmed_flavor"><span id="flavor-l">Flavour you’ll make</span><select id="flavor-pick" aria-labelledby="flavor-l" name="flavor_pick">${options([...flavors, [CUSTOM, 'Another flavour…']], flavor, 'Choose a flavour')}</select>
+          <input type="text" name="confirmed_flavor" aria-label="Type the flavour" placeholder="Type the flavour" value="" maxlength="60" style="margin-top:.5rem" hidden></div>
           ${isItem(r.cake_type) ? h`<label class="field"><span>Number of pieces</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? ''}" inputmode="numeric" required></label>` : h`<label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${q?.confirmed_weight_kg ?? baseW}" inputmode="decimal" required></label>`}</div>
         ${isItem(r.cake_type) ? '' : h`<label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? Math.round(baseW * 10)}" inputmode="numeric"></label>`}
         <div class="field" data-field="breakdown"><span>Price breakdown</span><div class="price-lines" id="lines">${lines.map(line)}</div><button class="btn ghost sm" type="button" id="add-line">+ Add a line</button></div>
@@ -301,6 +306,7 @@ export function registerBakery(route) {
       const L = $('#lines', app);
       const read = () => $$('.line', L).map((x) => ({ label: $('[data-l=label]', x).value.trim(), amount: $('[data-l=amount]', x).value })).filter((x) => x.label || x.amount !== '');
       const total = () => { const t = read().reduce((s, x) => s + (Number(x.amount) || 0), 0); $('#tot', app).textContent = money(t); };
+      $('#flavor-pick', app).addEventListener('change', (e) => { const custom = f.elements.confirmed_flavor; custom.hidden = e.target.value !== CUSTOM; if (!custom.hidden) custom.focus(); });
       const dn = () => { $('#dn-wrap', app).style.display = val(f, 'feasibility') === 'with_changes' ? '' : 'none'; };
       f.addEventListener('input', total); f.addEventListener('change', () => { total(); dn(); }); total(); dn();
       $('#add-line', app).addEventListener('click', () => { if ($$('.line', L).length < 12) { L.insertAdjacentHTML('beforeend', line({ label: '', amount: '' }).s); $$('[data-l=label]', L).at(-1).focus(); } });
@@ -308,11 +314,12 @@ export function registerBakery(route) {
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         submitting(f, async () => {
+          if (!val(f, 'flavor_pick') || (val(f, 'flavor_pick') === CUSTOM && !val(f, 'confirmed_flavor'))) { const m = 'Please choose the flavour you’ll make.'; throw new ApiError(400, m, { confirmed_flavor: m }); }
           const breakdown = read().map((x) => ({ label: x.label, amount: x.amount === '' ? NaN : Number(x.amount) }));
           if (breakdown.some((x) => !x.label || Number.isNaN(x.amount))) { const m = 'Each price line needs a name and an amount.'; throw new ApiError(400, m, { breakdown: m }); }
           await POST(`/api/bakery/requests/${params.id}/quote`, {
             feasibility: val(f, 'feasibility'), design_note: val(f, 'design_note') || null, breakdown,
-            confirmed_flavor: val(f, 'confirmed_flavor'), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
+            confirmed_flavor: val(f, 'flavor_pick') === CUSTOM ? val(f, 'confirmed_flavor') : val(f, 'flavor_pick'), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
             confirmed_servings: num(f, 'confirmed_servings'), prep_hours: num(f, 'prep_hours'),
             offers_pickup: checked(f, 'offers_pickup'), validity_hours: Number(val(f, 'validity_hours')), notes: val(f, 'notes') || null,
           });

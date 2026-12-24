@@ -169,7 +169,7 @@ export default function (app) {
       bucket: bucketOf(rec, request, quote),
       my_quote: quote ? quoteView(quote) : null,
       order: order || null, messages,
-      defaults: { offers_delivery: !!req.bakery.offers_delivery, offers_pickup: !!req.bakery.offers_pickup, lead_time_hours: req.bakery.lead_time_hours, min_weight_kg: req.bakery.min_weight_kg },
+      defaults: { flavors: j(req.bakery.flavors), offers_delivery: !!req.bakery.offers_delivery, offers_pickup: !!req.bakery.offers_pickup, lead_time_hours: req.bakery.lead_time_hours, min_weight_kg: req.bakery.min_weight_kg },
     };
   });
 
