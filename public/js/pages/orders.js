@@ -1,5 +1,5 @@
 // Booking & checkout, order tracking, reviews and ratings, issue reporting.
-import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
+import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, typeName, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
 import { chips, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -41,9 +41,49 @@ function loadRazorpay() {
   return new Promise((res, rej) => {
     if (window.Razorpay) return res();
     const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load the payment window. Check your connection or pay at delivery/pickup.'));
+    s.onload = res; s.onerror = () => rej(new ApiError(0, 'Could not load the payment window. Check your connection and try again.'));
     document.head.appendChild(s);
   });
+}
+
+let leaflet;
+function loadMap() {
+  leaflet ??= new Promise((res, rej) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/vendor/leaflet/leaflet.css'; document.head.appendChild(css);
+    const s = document.createElement('script'); s.src = '/vendor/leaflet/leaflet.js'; s.onload = () => res(window.L); s.onerror = rej; document.head.appendChild(s);
+  });
+  return leaflet;
+}
+
+/** Keeps the tracking card up to date. Reloads the page when the order moves on or a rider is assigned. Returns a stop function. */
+function followDelivery(app, order, riderName, reload) {
+  let stopped = false; let map; let rider;
+  const box = $('#track', app);
+  const tick = async () => {
+    let t;
+    try { t = await GET(`/api/orders/${order.id}/tracking`); } catch { return; }
+    if (stopped) return;
+    if (t.status !== order.status || t.rider !== riderName) { reload(); return; }
+    if (!box) return;
+    box.hidden = !t.label;
+    $('#track-label', app).textContent = t.label || '';
+    $('#track-at', app).textContent = t.position ? `Rider’s position ${ago(t.position.at)}` : t.label ? 'The map appears when the rider has the cake.' : '';
+    if (!t.position) return;
+    const L = await loadMap();
+    if (stopped) return;
+    const at = [t.position.lat, t.position.lng];
+    if (map) { rider.setLatLng(at); if (!map.getBounds().contains(at)) map.panTo(at); return; }
+    $('#map', app).hidden = false;
+    map = L.map($('#map', app), { scrollWheelZoom: false });
+    // The map server refuses requests that don't say which site they come from.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    const pin = (p, emoji, title) => L.marker(p, { title, icon: L.divIcon({ html: emoji, className: 'map-pin', iconSize: [36, 36] }) }).addTo(map);
+    rider = pin(at, '🛵', 'Rider');
+    if (t.home) { const home = [t.home.lat, t.home.lng]; pin(home, '🏠', 'Delivery address'); map.fitBounds([at, home], { padding: [40, 40], maxZoom: 16 }); } else map.setView(at, 15);
+  };
+  tick();
+  const iv = setInterval(tick, 15000);
+  return () => { stopped = true; clearInterval(iv); map?.remove(); };
 }
 
 const stepLabel = (s, ful) => ({ confirmed: 'Order confirmed', preparing: 'Being prepared', ready: ful === 'pickup' ? 'Ready for pickup' : 'Ready', out_for_delivery: 'Out for delivery', delivered: ful === 'pickup' ? 'Handed over' : 'Delivered', completed: 'Completed' }[s]);
@@ -55,7 +95,7 @@ export function registerOrders(route) {
     const d = await GET(`/api/orders/${params.id}`);
     const o = d.order;
     if (o.status !== 'pending_booking') return go(`#/orders/${o.id}`);
-    const q = d.quote; const r = d.request; const b = d.bakery;
+    const q = d.quote; const r = d.request; const b = d.bakery; const online = state.config.payments_enabled;
     const choices = [q.offers_delivery && ['delivery', 'Delivery'], q.offers_pickup && ['pickup', 'Pickup']].filter(Boolean);
     const initial = choices.some(([k]) => k === r.fulfilment) ? r.fulfilment : choices[0][0];
     return { html: h`<section class="page">
@@ -66,12 +106,12 @@ export function registerOrders(route) {
         <fieldset class="field" data-field="fulfilment"><legend>How would you like to receive it?</legend>${chips('fulfilment', choices, [initial], { radio: true })}</fieldset>
         <div class="two"><label class="field"><span>Contact name</span><input type="text" name="contact_name" value="${state.me.name}" maxlength="80" required autocomplete="name"></label>
           <label class="field"><span>Phone number</span><input type="tel" name="contact_phone" value="${state.me.phone || ''}" required inputmode="tel" autocomplete="tel"></label></div>
-        <label class="field" id="addr" data-field="delivery_address"><span>Delivery address</span><textarea name="delivery_address" maxlength="300" style="min-height:84px" autocomplete="street-address">${r.delivery_address || ''}</textarea><small class="hint">Shared only with ${b.name}, now that you’re booking.</small></label>
+        <label class="field" id="addr" data-field="delivery_address"><span>Delivery address</span><textarea name="delivery_address" maxlength="300" style="min-height:84px" autocomplete="street-address">${r.delivery_address || ''}</textarea><small class="hint">Shared only with the rider who brings your cake.</small></label>
         <label class="field"><span>Note for the bakery (optional)</span><textarea name="customer_note" maxlength="500" style="min-height:70px" placeholder="Name on the cake, gate code, best time to call…"></textarea></label>
         <fieldset class="field" data-field="payment_method"><legend>Payment</legend>
-          <label class="checkline"><input type="radio" name="payment_method" value="pay_later" checked><span><b>Pay the bakery at delivery or pickup</b><br><small class="muted">No payment is taken on this site.</small></span></label>
-          ${state.config.payments_enabled ? h`<label class="checkline"><input type="radio" name="payment_method" value="online"><span><b>Pay online now</b><br><small class="muted">Secure payment through our payment partner.</small></span></label>` : ''}</fieldset>
-        <div class="sticky-sum"><div><span class="muted small">Total payable</span><br><b id="tot">${money(o.total)}</b></div><button class="btn primary" type="submit">Confirm booking</button></div>
+          <input type="hidden" name="payment_method" value="${online ? 'online' : 'pay_later'}">
+          <p class="small" style="margin:0">${online ? 'Pay now by UPI, card or net banking. Razorpay handles the payment securely. Your booking is confirmed as soon as you pay.' : 'Pay when you get your cake. No payment is taken on this site.'}</p></fieldset>
+        <div class="sticky-sum"><div><span class="muted small">Total payable</span><br><b id="tot">${money(o.total)}</b></div><button class="btn primary" type="submit">${online ? 'Pay and confirm' : 'Confirm booking'}</button></div>
         <p class="row" style="margin-top:.8rem"><button class="btn ghost sm" type="button" id="release">Cancel and release this quotation</button></p>
       </form>
       <aside class="stack"><div class="card"><h3>${b.name} ${demoBadge(b.is_demo)}</h3>
@@ -108,8 +148,8 @@ export function registerOrders(route) {
             await new Promise((resolve) => {
               new window.Razorpay({ key: p.key, order_id: p.gateway_order_id, amount: p.amount, currency: p.currency, name: state.config.brand, description: `Cake from ${b.name}`,
                 prefill: { name: val(f, 'contact_name'), contact: val(f, 'contact_phone'), email: state.me.email },
-                handler: async (resp) => { try { await POST(`/api/orders/${o.id}/pay/verify`, { payment_id: resp.razorpay_payment_id, signature: resp.razorpay_signature }); toast('Payment received. Order confirmed!'); go(`#/orders/${o.id}`); } catch (er) { toast(er.message, 'error'); } resolve(); },
-                modal: { ondismiss: () => { toast('Payment not completed. You can try again, or pay at delivery/pickup.', 'error'); resolve(); } } }).open();
+                handler: async (resp) => { try { const r2 = await POST(`/api/orders/${o.id}/pay/verify`, { gateway_order_id: resp.razorpay_order_id, payment_id: resp.razorpay_payment_id, signature: resp.razorpay_signature }); if (r2.confirmed) toast('Payment received. Order confirmed!'); else toast('We got your payment but couldn’t confirm the booking. We’ll refund you.', 'error'); go(`#/orders/${o.id}`); } catch (er) { toast(`${er.message} If you were charged, don’t pay again. We’ll check within a few minutes.`, 'error'); } resolve(); },
+                modal: { ondismiss: () => { toast('Payment not completed. Your quotation is still held, so you can try again.', 'error'); resolve(); } } }).open();
             });
             return;
           }
@@ -120,7 +160,7 @@ export function registerOrders(route) {
   }, { roles: ['customer'], title: 'Booking' });
 
   // ---------- Order tracking ----------
-  route('/orders/:id', async ({ params }) => {
+  route('/orders/:id', async ({ params, onLeave }) => {
     const d = await GET(`/api/orders/${params.id}`);
     const o = d.order; const q = d.quote; const r = d.request; const role = state.me.role;
     if (o.status === 'pending_booking' && role === 'customer') return go(`#/checkout/${o.id}`);
@@ -132,13 +172,42 @@ export function registerOrders(route) {
     const other = role === 'bakery' ? 'the customer' : d.bakery.name;
     const timeline = h`<ol class="track" aria-label="Order progress">${flow.map((s) => { const e = evt(s); const cls = e ? (s === cur && !cancelled ? 'now' : 'done') : ''; return h`<li class="${cls}" ${s === cur && !cancelled ? 'aria-current="step"' : ''}>${stepLabel(s, o.fulfilment)}${e ? h`<time>${fmtDateTime(e.created_at)}${e.note && e.actor_role !== 'system' ? ` · ${e.note}` : ''}</time>` : ''}</li>`; })}
       ${cancelled ? h`<li class="now" style="color:var(--bad)">Cancelled<time>${o.cancel_reason || ''}${o.cancelled_by ? ` (by ${o.cancelled_by})` : ''}</time></li>` : ''}</ol>`;
+    const delivery = o.fulfilment === 'delivery';
+    // The bakery's part ends when the cake is ready. The delivery service moves the rest along, or the admin does.
+    const canAdvance = !!NEXT_LABEL(o) && (delivery && o.status === 'ready' ? role === 'admin' && !!d.rider && !d.courier?.booked
+      : o.status === 'out_for_delivery' ? role === 'admin' : role === 'bakery');
+    const needsRider = delivery && !d.rider && ['confirmed', 'preparing', 'ready'].includes(o.status);
+    const inDelivery = delivery && ['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(o.status);
+    const cr = d.courier;
+    const autoCard = role === 'admin' && inDelivery && cr?.on ? h`<div class="card"><h2>Automatic delivery</h2>
+        ${cr.error && !cr.booked ? h`<p class="form-alert">${cr.error}</p>` : ''}
+        <p>${cr.booked ? h`Booked with Borzo${cr.courier_order_id ? ` (#${cr.courier_order_id})` : ''}.${cr.cost ? ` Cost: ${money(cr.cost)}.` : ''}` : cr.manual ? 'Turned off for this order. Add a rider below, or book again.' : `A rider will be booked by itself, to collect at about ${fmtDateTime(d.collect_at)}.`}</p>
+        <div class="row">${cr.booked ? h`<button class="btn ghost sm" type="button" data-courier="cancel">Cancel this rider</button>` : o.status !== 'out_for_delivery' ? h`<button class="btn sm" type="button" data-courier="book">Book a rider now</button>` : ''}</div></div>` : '';
+    const trackCard = inDelivery && role !== 'bakery' ? h`<div class="card" id="track" hidden><h2 id="track-label"></h2><div id="map" hidden></div><p class="small muted" id="track-at" style="margin:.6rem 0 0"></p></div>` : '';
+    const riderForm = role === 'admin' && delivery && !(cr?.on && (cr.booked || !cr.error && !cr.manual)) && ['confirmed', 'preparing', 'ready', 'out_for_delivery'].includes(o.status) ? h`<form class="card" id="rider" novalidate><p class="form-alert" hidden role="alert"></p>
+        <h2>${d.rider ? 'Rider' : 'Book a rider'}</h2>
+        <dl class="kv"><dt>Collect from</dt><dd>${d.bakery.name}, ${d.bakery.contact?.address || ''}<br><a href="tel:${d.bakery.contact?.phone}">${d.bakery.contact?.phone}</a></dd>
+          <dt>Deliver to</dt><dd>${d.customer?.name}, ${d.customer?.address || ''}<br><a href="tel:${d.customer?.phone}">${d.customer?.phone}</a></dd><dt>Reach by</dt><dd>${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)}</dd></dl>
+        <p class="muted small" style="margin:.8rem 0">Book the rider in your courier app, then fill this in. The bakery and the customer will see it.</p>
+        <div class="two"><label class="field"><span>Rider’s name</span><input type="text" name="name" maxlength="80" value="${d.rider?.name || ''}" required></label>
+          <label class="field"><span>Rider’s phone</span><input type="tel" name="phone" inputmode="tel" value="${d.rider?.phone || ''}" required></label></div>
+        <label class="field"><span>Tracking link (optional)</span><input type="text" inputmode="url" name="link" maxlength="500" value="${d.rider?.link || ''}" placeholder="https://"></label>
+        <button class="btn ${d.rider ? 'ghost' : 'primary'}" type="submit">Save rider</button></form>` : '';
+    const riderCard = role !== 'admin' && d.rider ? h`<div class="card"><h3>Rider</h3><dl class="kv"><dt>Name</dt><dd>${d.rider.name}</dd><dt>Phone</dt><dd><a href="tel:${d.rider.phone}">${d.rider.phone}</a></dd></dl>${d.rider.link && o.status === 'out_for_delivery' ? h`<p style="margin:.8rem 0 0"><a class="btn sm" href="${d.rider.link}" target="_blank" rel="noopener noreferrer">Track the rider</a></p>` : ''}</div>`
+      : role === 'bakery' && needsRider ? h`<div class="card flat"><h3>Rider</h3><p class="small muted" style="margin:0">We send a rider to you. Please have the cake ready by <b>${fmtDateTime(d.collect_at)}</b>. You don’t need to do anything else.</p></div>` : '';
+    const online = o.payment_method === 'online';
+    const payText = role === 'bakery'
+      ? (d.payout?.paid_at ? `We paid you ${money(d.payout.amount)} on ${fmtDate(d.payout.paid_at)}.${d.payout.reference ? ` Reference: ${d.payout.reference}.` : ''}` : cancelled ? '' : online ? 'The customer has paid us. We send your money after the order is completed.' : 'The customer pays when they get the cake.')
+      : online ? ({ paid: 'Paid online.', refund_due: 'Paid online. A refund is due and our team will send it.', refunded: 'Refunded.' }[o.payment_status] || 'Online payment pending.')
+        : cancelled ? '' : 'Pay when you get your cake.';
     const back = role === 'bakery' ? h`<a href="#/bakery/dashboard?tab=orders">← Orders</a>` : role === 'admin' ? h`<a href="#/admin/orders">← All orders</a>` : h`<a href="#/dashboard">← My cakes</a>`;
     return { html: h`<section class="page">
       <p>${back}</p>
-      <div class="page-head"><div><h1>${role === 'bakery' ? `${r.cake_type} · ${q.confirmed_flavor}` : d.bakery.name}</h1><div class="status-line">${statusBadge(o.status)}${demoBadge(o.is_demo)}<span class="meta">Order #${o.id} · ${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${FUL[o.fulfilment] || ''}</span></div></div>
-        <div class="row">${role === 'bakery' && NEXT_LABEL(o) ? h`<button class="btn primary" id="advance">${NEXT_LABEL(o)}</button>` : ''}${role === 'customer' && o.status === 'delivered' ? h`<button class="btn primary" id="received">I received my cake</button>` : ''}</div></div>
+      <div class="page-head"><div><h1>${role === 'bakery' ? `${typeName(r.cake_type)} · ${q.confirmed_flavor}` : d.bakery.name}</h1><div class="status-line">${statusBadge(o.status)}${demoBadge(o.is_demo)}<span class="meta">Order #${o.id} · ${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${FUL[o.fulfilment] || ''}</span></div></div>
+        <div class="row">${canAdvance ? h`<button class="btn primary" id="advance">${NEXT_LABEL(o)}</button>` : ''}${role === 'customer' && ['out_for_delivery', 'delivered'].includes(o.status) ? h`<button class="btn primary" id="received">I received my cake</button>` : ''}</div></div>
       ${role === 'customer' && o.status === 'delivered' ? h`<div class="note-box" style="margin-bottom:1rem">Your cake was marked ${o.fulfilment === 'pickup' ? 'handed over' : 'delivered'}. Please confirm you have it. If you don’t, it’s completed automatically after a day.</div>` : ''}
       <div class="two-col"><div class="stack">
+        ${trackCard}${autoCard}${riderForm}
         <div class="card"><h2>Progress</h2>${timeline}</div>
         ${d.review ? h`<div class="card"><h2>${role === 'customer' ? 'Your review' : 'Customer review'}</h2><div>${stars(d.review.rating)} <b>${d.review.title || ''}</b></div>${d.review.body ? h`<p>${d.review.body}</p>` : ''}${d.review.reply ? h`<div class="note-box"><b>Bakery reply</b><br>${d.review.reply}</div>` : ''}</div>` : ''}
         ${d.can_review ? h`<div class="card"><h2>How was ${d.bakery.name}?</h2><p class="muted small">Your review helps other customers choose, and helps the bakery.</p>${reviewFormHtml(o.id)}</div>` : ''}
@@ -147,9 +216,10 @@ export function registerOrders(route) {
         <div class="card"><h3>Order</h3>${r.images.length ? imgs(r.images.slice(0, 3), 'refs') : ''}
           <dl class="kv" style="margin-top:.8rem"><dt>${isItem(r.cake_type) ? r.cake_type : 'Cake'}</dt><dd>${quoteSize(q, r.cake_type)}</dd>${r.shape ? h`<dt>Shape</dt><dd>${r.shape}</dd>` : ''}<dt>Design</dt><dd>${q.feasibility === 'yes' ? 'As shown' : 'With changes'}</dd></dl>
           ${q.design_note ? h`<p class="small"><b>Design note:</b> ${q.design_note}</p>` : ''}${r.design_notes ? h`<p class="small"><b>Requested:</b> ${r.design_notes}</p>` : ''}
-          <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${o.delivery_charge ? h`<tr><td>Delivery</td><td>${money(o.delivery_charge)}</td></tr>` : ''}<tr class="sum"><td>Total</td><td>${money(o.total)}</td></tr></table>
-          <p class="small muted">${o.payment_method === 'online' ? (o.payment_status === 'paid' ? 'Paid online.' : 'Online payment pending.') : 'Pay the bakery at delivery or pickup.'}${o.payment_status === 'refund_due' ? ' A refund is due and our team will arrange it.' : ''}</p></div>
-        ${role === 'customer' && d.bakery.contact ? h`<div class="card"><h3>Contact ${d.bakery.name}</h3><dl class="kv"><dt>Phone</dt><dd><a href="tel:${d.bakery.contact.phone}">${d.bakery.contact.phone}</a></dd>${d.bakery.contact.address ? h`<dt>${o.fulfilment === 'pickup' ? 'Pickup from' : 'Bakery'}</dt><dd>${d.bakery.contact.address}</dd>` : ''}</dl></div>` : ''}
+          <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${role !== 'bakery' && o.delivery_charge ? h`<tr><td>Delivery</td><td>${money(o.delivery_charge)}</td></tr>` : ''}${role === 'bakery' && o.commission_amount ? h`<tr><td>Commission</td><td>−${money(o.commission_amount)}</td></tr>` : ''}<tr class="sum"><td>${role === 'bakery' ? 'You get' : 'Total'}</td><td>${money(role === 'bakery' ? d.payout?.amount : o.total)}</td></tr></table>
+          <p class="small muted">${payText}</p></div>
+        ${riderCard}
+        ${role !== 'bakery' && d.bakery.contact ? h`<div class="card"><h3>Contact ${d.bakery.name}</h3><dl class="kv"><dt>Phone</dt><dd><a href="tel:${d.bakery.contact.phone}">${d.bakery.contact.phone}</a></dd>${d.bakery.contact.address ? h`<dt>${o.fulfilment === 'pickup' ? 'Pickup from' : 'Bakery'}</dt><dd>${d.bakery.contact.address}</dd>` : ''}</dl></div>` : ''}
         ${d.customer ? h`<div class="card"><h3>Customer details</h3><dl class="kv"><dt>Name</dt><dd>${d.customer.name}</dd><dt>Phone</dt><dd><a href="tel:${d.customer.phone}">${d.customer.phone}</a></dd>${d.customer.address ? h`<dt>Deliver to</dt><dd>${d.customer.address}</dd>` : ''}</dl>${d.customer.note ? h`<p class="small"><b>Note:</b> ${d.customer.note}</p>` : ''}<p class="small muted">Use these details only for this order.</p></div>` : ''}
         ${role !== 'admin' && o.status !== 'pending_booking' ? h`<div class="card flat"><h3>Need help?</h3><div class="row">${canCancel ? h`<button class="btn ghost sm" id="cancel">Cancel order</button>` : ''}<button class="btn ghost sm" id="issue">Report a problem</button>${o.status !== 'cancelled' ? h`<button class="btn ghost sm" id="dispute">Open a dispute</button>` : ''}</div>
           <p class="small muted" style="margin-top:.6rem">Cancelling or disputing with ${other} is reviewed by our team.</p></div>` : ''}
@@ -159,10 +229,20 @@ export function registerOrders(route) {
       const reload = () => go(`#/orders/${params.id}`);
       bindReviewForms(app, reload);
       $('#advance', app)?.addEventListener('click', async () => {
-        const note = await dialog({ title: NEXT_LABEL(o), body: `${role === 'bakery' ? 'The customer is notified straight away.' : ''}`, confirm: 'Update status', input: { label: 'Note for the customer (optional)', placeholder: 'e.g. Rider is on the way' } });
+        const note = await dialog({ title: NEXT_LABEL(o), body: `The customer is notified straight away.`, confirm: 'Update status', input: { label: 'Note for the customer (optional)', placeholder: 'e.g. Rider is on the way' } });
         if (note === null) return;
         try { await POST(`/api/orders/${o.id}/status`, { note: note || null }); toast('Status updated.'); reload(); } catch (er) { toast(er.message, 'error'); }
       });
+      if (inDelivery) onLeave(followDelivery(app, o, d.rider?.name || null, reload));
+      $('[data-courier]', app)?.addEventListener('click', async (e) => {
+        const act = e.target.dataset.courier;
+        if (!await dialog(act === 'cancel' ? { title: 'Cancel this rider?', body: 'Borzo may charge a cancellation fee. You will need to add a rider yourself or book again.', confirm: 'Cancel rider', cancel: 'Keep', danger: true } : { title: 'Book a rider now?', body: 'Borzo charges your account for this delivery.', confirm: 'Book rider' })) return;
+        e.target.disabled = true;
+        try { await POST(`/api/admin/orders/${o.id}/courier`, { action: act }); toast(act === 'cancel' ? 'Rider cancelled.' : 'Booked. Finding a rider.'); } catch (er) { toast(er.message, 'error'); }
+        reload();
+      });
+      const rf = $('#rider', app);
+      rf?.addEventListener('submit', (e) => { e.preventDefault(); submitting(rf, async () => { await POST(`/api/admin/orders/${o.id}/rider`, { name: val(rf, 'name'), phone: val(rf, 'phone'), link: val(rf, 'link') || null }); toast('Rider saved. The bakery has been told.'); reload(); }); });
       $('#received', app)?.addEventListener('click', async () => { try { await POST(`/api/orders/${o.id}/complete`); toast('Thanks for confirming!'); reload(); } catch (er) { toast(er.message, 'error'); } });
       $('#cancel', app)?.addEventListener('click', async () => {
         const reason = await dialog({ title: 'Cancel this order?', body: role === 'customer' ? 'The bakery will be told. If you paid online, our team will arrange your refund.' : 'The customer will be told, and you’ll be asked about it by our team.', confirm: 'Cancel order', cancel: 'Keep order', danger: true, input: { label: 'Why are you cancelling?', required: true, min: 5, error: 'Please give a reason (at least 5 characters).' } });

@@ -17,6 +17,8 @@ services:
       - { key: TRUST_PROXY, value: "true" }
       - { key: ADMIN_EMAIL, sync: false }
       - { key: ADMIN_PASSWORD, sync: false }
+      # Contact email shown at the bottom of every page:
+      - { key: SUPPORT_EMAIL, sync: false }
       - { key: OTP_SECRET, generateValue: true }
       # Email codes (e.g. Gmail app password, Brevo, Zoho):
       - { key: SMTP_HOST, sync: false }
@@ -34,6 +36,12 @@ services:
       # WhatsApp alerts for bakers (off until both are set):
       - { key: WHATSAPP_TOKEN, sync: false }
       - { key: WHATSAPP_PHONE_NUMBER_ID, sync: false }
+      # Online payment (off until both are set). Use rzp_test_ keys first:
+      - { key: RAZORPAY_KEY_ID, sync: false }
+      - { key: RAZORPAY_KEY_SECRET, sync: false }
+      # Automatic delivery (off until the token is set). Test mode until BORZO_LIVE is "true":
+      - { key: BORZO_API_TOKEN, sync: false }
+      - { key: BORZO_LIVE, value: "false" }
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

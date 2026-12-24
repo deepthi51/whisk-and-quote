@@ -73,9 +73,12 @@ export const STATUS_LABEL = {
   out_for_delivery: 'Out for delivery', delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled',
   open: 'Collecting quotes', booking: 'Booking in progress', booked: 'Booked', expired: 'Closed',
 };
+export const PAY_LABEL = { unpaid: 'Not paid', paid: 'Paid', refund_due: 'Refund due', refunded: 'Refunded' };
 export const statusBadge = (s, label) => h`<span class="badge st-${s}">${label || STATUS_LABEL[s] || s}</span>`;
 export const stars = (n, size = '') => h`<span class="stars ${size}" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map((i) => h`<span class="${i <= Math.round(n) ? 'on' : ''}" aria-hidden="true">★</span>`)}</span>`;
 export const demoBadge = (x) => (x ? h`<span class="badge demo" title="Sample data shown in demonstration mode">Demo</span>` : '');
+/** "Birthday cake", "Custom cake" or, for other bakes, just "Brownies". */
+export const typeName = (type) => (isItem(type) || /cake/i.test(type) ? type : type === 'Other' ? 'Custom cake' : `${type} cake`);
 export const areaText = (r) => `${r.area}${r.city ? ', ' + r.city : ''}`;
 /** True for baked goods ordered in pieces (brownies, cookies…), as opposed to a cake. */
 export const isItem = (type) => (state.config?.items || []).includes(type);
@@ -142,6 +145,7 @@ export function showErrors(form, err) {
     if (input && typeof input.closest !== 'function') input = input[0]; // radio group
     if (!input) continue;
     const holder = (input.closest?.('.field') || input.closest?.('[data-field]') || input.parentElement);
+    const fold = holder.closest('details'); if (fold) fold.open = true; // don't hide the problem in a closed section
     const p = document.createElement('p');
     p.className = 'field-error';
     p.textContent = msg;
@@ -197,6 +201,9 @@ export function mount(html, setup) {
   app.focus({ preventScroll: true });
   window.scrollTo(0, 0);
   if (setup) setup(app);
+  // On a phone the row of tabs is wider than the screen: bring the current one into view.
+  const tab = $('.tabs [aria-current=page]', app);
+  if (tab) { const bar = tab.parentElement; bar.scrollLeft = tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2; }
 }
 
 export async function render() {
@@ -244,7 +251,7 @@ const NAV_SECTIONS = {
   '#/bakery/dashboard': ['#/bakery/dashboard', '#/bakery/requests/', '#/orders/'],
   '#/bakery/register': ['#/bakery/register'],
   '#/admin': ['#/admin'],
-  '#/login': ['#/login', '#/register'],
+  '#/login': ['#/login', '#/register', '#/forgot'],
 };
 export function markActiveNav() {
   const here = (location.hash || '#/').split('?')[0];
@@ -264,7 +271,7 @@ export function updateNav() {
       : me.role === 'bakery'
         ? h`<a href="#/bakery/dashboard">Dashboard</a><a href="#/reviews">Reviews</a>`
         : h`<a href="#/admin">Admin</a>`;
-  nav.innerHTML = links.s + (me ? h`<button class="bell" id="bell" aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="dot" id="bell-n" hidden></span></button><span class="who">${me.name.split(' ')[0]}</span><button class="btn ghost sm" id="logout">Sign out</button>`.s : '');
+  nav.innerHTML = h`<span class="links">${links}</span>`.s + (me ? h`<span class="acct"><button class="bell" id="bell" aria-label="Notifications"><span aria-hidden="true">🔔</span><span class="dot" id="bell-n" hidden></span></button><a class="who" href="#/account" aria-label="Your account"><i aria-hidden="true">👤</i><span>${me.name.split(' ')[0]}</span></a><button class="btn ghost sm" id="logout">Sign out</button></span>`.s : '');
   $('#logout')?.addEventListener('click', async () => { await POST('/api/auth/logout'); state.me = null; state.bakery = null; updateNav(); go('#/'); toast('You’re signed out.'); });
   $('#bell')?.addEventListener('click', toggleNotifications);
   markActiveNav();
@@ -292,6 +299,7 @@ async function toggleNotifications() {
   panel.className = 'notes';
   panel.innerHTML = h`<div class="notes-head"><strong>Notifications</strong><button class="link" id="read-all">Mark all read</button></div>
     ${n.items.length ? n.items.map((i) => h`<a class="note ${i.is_read ? '' : 'unread'}" href="${i.link || '#/'}" data-id="${i.id}"><b>${i.title}</b>${i.body ? h`<span>${i.body}</span>` : ''}<time>${ago(i.created_at)}</time></a>`) : h`<p class="muted pad">Nothing yet. We'll tell you when a bakery responds or an order changes.</p>`}`.s;
+  panel.style.top = `${$('.top').getBoundingClientRect().bottom + 4}px`;
   document.body.appendChild(panel);
   const close = () => { panel.remove(); document.removeEventListener('click', outside, true); };
   const outside = (e) => { if (!panel.contains(e.target) && !e.target.closest('#bell')) close(); };

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { get, run, now, UPLOAD_DIR } from './db.js';
 import { badRequest } from './lib/app.js';
+import { stripMetadata } from './lib/photo.js';
 
 /** Identify uploads by their magic bytes. The client-declared type and filename are never trusted. */
 export function sniff(buf) {
@@ -21,12 +22,16 @@ export function saveUpload(file, { kind, ownerId, isPublic = false, allowPdf = f
       ? `"${file.filename}" is not a supported file. Please upload a JPG, PNG, WebP or PDF.`
       : `"${file.filename}" is not a supported image. Please upload a JPG, PNG or WebP photo.`);
   }
+  let data = file.buffer;
+  if (type.image) {
+    try { data = stripMetadata(data, type.ext); } catch { throw badRequest(`"${file.filename}" looks damaged. Please choose another photo.`); }
+  }
   const stored = crypto.randomBytes(18).toString('hex') + '.' + type.ext;
-  fs.writeFileSync(path.join(UPLOAD_DIR, stored), file.buffer, { mode: 0o600 });
+  fs.writeFileSync(path.join(UPLOAD_DIR, stored), data, { mode: 0o600 });
   const { id } = run(
     `INSERT INTO files(owner_user_id, kind, stored_name, original_name, mime, size, is_public, created_at)
      VALUES (?,?,?,?,?,?,?,?)`,
-    ownerId, kind, stored, file.filename.slice(0, 120), type.mime, file.buffer.length, isPublic, now());
+    ownerId, kind, stored, file.filename.slice(0, 120), type.mime, data.length, isPublic, now());
   return id;
 }
 

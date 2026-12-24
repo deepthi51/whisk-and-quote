@@ -137,10 +137,12 @@ function sendMail({ to, subject, text }) {
   });
 }
 
-async function deliver(kind, target, code) {
+async function deliver(kind, target, code, purpose) {
   if (kind === 'phone' && smsConfigured()) return sendSms(target, code);
   if (kind === 'email' && smtpConfigured()) {
-    const mail = { to: target, subject: 'Your Whisk and Quote verification code', text: `Your verification code is ${code}.\n\nIt expires in 5 minutes. Never share it with anyone. If you didn't ask for it, you can ignore this email.` };
+    const mail = purpose === 'reset'
+      ? { to: target, subject: 'Reset your Whisk and Quote password', text: `Your code to set a new password is ${code}.\n\nIt expires in 5 minutes. Never share it with anyone. If you didn't ask for it, you can ignore this email and your password stays the same.` }
+      : { to: target, subject: 'Your Whisk and Quote verification code', text: `Your verification code is ${code}.\n\nIt expires in 5 minutes. Never share it with anyone. If you didn't ask for it, you can ignore this email.` };
     const which = emailProvider();
     return which === 'smtp' ? sendMail(mail) : sendViaApi(which, mail);
   }
@@ -148,16 +150,27 @@ async function deliver(kind, target, code) {
   return undefined;
 }
 
-export async function sendOtp(kind, target, ip) {
-  if (production() && !(kind === 'phone' ? smsConfigured() : smtpConfigured())) {
-    throw badRequest(`Verification by ${kind === 'phone' ? 'text message' : 'email'} isn’t available right now. Please choose the other option.`);
-  }
-  const key = keyFor(kind, target);
+/** Can a code really be sent this way? Outside production it is printed or echoed instead. */
+export const canSend = (kind) => !production() || (kind === 'phone' ? smsConfigured() : smtpConfigured());
+/** Password-reset codes are tied to the account's email and stored apart from sign-up codes, so one can't be used as the other
+ *  (an email address can't contain a space, so no sign-up can produce this key). */
+const resetKey = (email) => `reset ${keyFor('email', email)}`;
+
+export function sendOtp(kind, target, ip) {
   // Already registered? Say so now instead of after the person has typed everything in.
+  const key = keyFor(kind, target);
   const taken = kind === 'email'
     ? get('SELECT 1 FROM users WHERE email = ?', key)
     : all('SELECT phone FROM users WHERE phone LIKE ?', `%${key}`).some((u) => keyFor('phone', u.phone) === key);
   if (taken) throw new HttpError(409, `That ${kind === 'email' ? 'email address' : 'phone number'} is already registered. Please sign in instead.`);
+  return issueCode(kind, target, key, ip);
+}
+export const sendResetCode = (kind, target, email, ip) => issueCode(kind, target, resetKey(email), ip, 'reset');
+
+async function issueCode(kind, target, key, ip, purpose = 'signup') {
+  if (!canSend(kind)) {
+    throw badRequest(`Verification by ${kind === 'phone' ? 'text message' : 'email'} isn’t available right now. Please choose the other option.`);
+  }
   const recent = get('SELECT COUNT(*) AS n, MAX(created_at) AS last FROM otp_codes WHERE phone = ? AND created_at > ?', key, new Date(Date.now() - 3600_000).toISOString());
   if (recent.last && Date.now() - new Date(recent.last).getTime() < COOLDOWN_MS()) {
     const wait = Math.ceil((COOLDOWN_MS() - (Date.now() - new Date(recent.last).getTime())) / 1000);
@@ -168,7 +181,7 @@ export async function sendOtp(kind, target, ip) {
   const { id } = run('INSERT INTO otp_codes(phone, code_hash, ip, expires_at, created_at) VALUES (?,?,?,?,?)',
     key, hash(key, code), ip || null, new Date(Date.now() + EXPIRY_MS).toISOString(), now());
   const mode = modeOf(kind);
-  try { await deliver(kind, target, code); } catch (e) {
+  try { await deliver(kind, target, code, purpose); } catch (e) {
     run('DELETE FROM otp_codes WHERE id = ?', id);
     console.error('[otp]', e.message);
     throw badRequest(kind === 'phone' ? 'We could not send the SMS right now. Please check the number and try again.' : 'We could not send the email right now. Please check the address and try again.');
@@ -179,9 +192,14 @@ export async function sendOtp(kind, target, ip) {
 /** Checks and consumes a code for the chosen channel. Throws a field error on `otp`. */
 export function checkOtp(kind, target, code, { consume = true } = {}) {
   if (kind === 'phone' ? !phoneRequired() : !emailRequired()) return;
+  verifyCode(keyFor(kind, target), kind, code, consume);
+}
+/** Always checked, even when sign-up verification is switched off. */
+export const checkResetCode = (email, code) => verifyCode(resetKey(email), 'email', code, true);
+
+function verifyCode(key, kind, code, consume) {
   const bad = (m) => badRequest(m, { otp: m });
   if (!code || !/^\d{6}$/.test(String(code).trim())) throw bad(`Enter the 6-digit code we sent to your ${kind === 'phone' ? 'phone' : 'email'}.`);
-  const key = keyFor(kind, target);
   const row = get('SELECT * FROM otp_codes WHERE phone = ? AND consumed = 0 ORDER BY id DESC LIMIT 1', key);
   if (!row) throw bad(`Please request a verification code for this ${kind === 'phone' ? 'phone number' : 'email'} first.`);
   if (row.expires_at < now()) throw bad('That code has expired. Request a new one.');

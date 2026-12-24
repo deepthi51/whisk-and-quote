@@ -18,9 +18,13 @@ export const run = (sql, ...p) => {
   return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
 };
 export const exec = (sql) => db.exec(sql);
+let inTx = false;
+/** Runs fn in a transaction. A tx() inside another one joins it. */
 export function tx(fn) {
+  if (inTx) return fn();
   db.exec('BEGIN IMMEDIATE');
-  try { const out = fn(); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; }
+  inTx = true;
+  try { const out = fn(); db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } finally { inTx = false; }
 }
 export const now = () => new Date().toISOString();
 export const inList = (arr) => arr.map(() => '?').join(',');
@@ -50,6 +54,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL, created_at TEXT NOT NULL, user_agent TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+-- Browsers that have signed in to an account before. They can still sign in while someone else is guessing its password.
+CREATE TABLE IF NOT EXISTS known_devices (
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_user ON known_devices(user_id);
 
 CREATE TABLE IF NOT EXISTS files (
   id INTEGER PRIMARY KEY, owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -174,6 +183,25 @@ CREATE TABLE IF NOT EXISTS order_events (
   status TEXT NOT NULL, note TEXT, actor_role TEXT, created_at TEXT NOT NULL
 );
 
+-- One row per attempt to pay online. An order can have several (the customer closed the window, or changed to pickup).
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  gateway_order_id TEXT NOT NULL UNIQUE, payment_id TEXT, amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','paid','refund_due','refunded')),
+  checked_at TEXT, created_at TEXT NOT NULL, paid_at TEXT, refund_id TEXT, refunded_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
+
+-- One row per rider booked through the delivery service. Only one can be in progress for an order.
+CREATE TABLE IF NOT EXISTS deliveries (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('booking','active','done','failed','cancelled')),
+  courier_order_id TEXT, courier_status TEXT, cost REAL,
+  from_lat REAL, from_lng REAL, to_lat REAL, to_lng REAL, lat REAL, lng REAL, located_at TEXT,
+  checked_at TEXT, created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_active ON deliveries(order_id) WHERE status IN ('booking','active');
+
 CREATE TABLE IF NOT EXISTS reviews (
   id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
   bakery_id INTEGER NOT NULL REFERENCES bakeries(id) ON DELETE CASCADE,
@@ -215,6 +243,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
 db.exec(SCHEMA);
 try { db.exec('ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
 try { db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
+
+// Columns added after the first release. Each is skipped if the database already has it.
+for (const [table, name] of [
+  ['bakeries', 'upi_id'], // where the platform sends the bakery's money
+  ['orders', 'rider_name'], ['orders', 'rider_phone'], ['orders', 'rider_link'],
+  ['orders', 'rider_error'], ['orders', 'rider_try_at'], ['orders', 'rider_manual'], // problems with automatic booking
+  ['orders', 'payout_amount'], ['orders', 'payout_ref'], ['orders', 'payout_at'],
+]) {
+  if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${{ payout_amount: 'INTEGER', rider_manual: 'INTEGER NOT NULL DEFAULT 0' }[name] || 'TEXT'}`);
+}
+// The platform arranges riders for every bakery, so all of them can take delivery orders.
+db.exec('UPDATE bakeries SET offers_delivery = 1 WHERE offers_delivery = 0');
 
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
   db.prepare('INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)').run(k, v);

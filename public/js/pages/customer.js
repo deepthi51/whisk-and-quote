@@ -1,4 +1,4 @@
-import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, isItem, quoteSize, STATUS_LABEL, showErrors, api } from '../core.js';
+import { h, raw, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, statusBadge, toast, dialog, sizeText, isItem, typeName, quoteSize, STATUS_LABEL, showErrors, api } from '../core.js';
 import { chips, options, uploaderHtml, initUploader, imgs, areaPickerHtml, bindAreaPicker } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -54,8 +54,9 @@ export function registerCustomer(route) {
           ${secHead(3, 'When and where do you need it?')}
           <div class="two">
             <label class="field"><span>Date needed</span><input type="date" name="delivery_date" min="${minDate}" max="${maxDate}" required><small class="hint">At least ${cfg.min_lead_hours} hours from now.</small></label>
-            ${areaPickerHtml(city.id)}
+            <label class="field"><span>Time needed</span><input type="time" name="delivery_time" value="17:00" required></label>
           </div>
+          ${areaPickerHtml(city.id)}
           <label class="field" ${cities.length > 1 ? '' : 'hidden'}><span>City</span><select name="city_id" required>${options(cities.map((c) => [c.id, c.name]), city.id)}</select></label>
         </div>
         <details class="card more" id="sec-extra">
@@ -66,10 +67,7 @@ export function registerCustomer(route) {
               <label class="field"><span>Flavour</span><input type="text" name="flavor" list="flavors" placeholder="e.g. Chocolate truffle" autocomplete="off"><datalist id="flavors">${cfg.flavors.map((fl) => h`<option value="${fl}">`)}</datalist></label>
             </div>
             <fieldset class="field" data-field="egg_pref"><legend>Egg or eggless?</legend>${chips('egg_pref', [['either', 'Either is fine'], ['egg', 'With egg'], ['eggless', 'Eggless']], ['either'], { radio: true })}</fieldset>
-            <div class="two">
-              <label class="field"><span>Time needed</span><input type="time" name="delivery_time" value="17:00"></label>
-              <label class="field" id="shape-wrap"><span>Shape</span><select name="shape">${options(cfg.shapes, '', 'No preference')}</select></label>
-            </div>
+            <label class="field" id="shape-wrap"><span>Shape</span><select name="shape">${options(cfg.shapes, '', 'No preference')}</select></label>
             <fieldset class="field" data-field="fulfilment"><legend>Delivery or pickup?</legend>${chips('fulfilment', [['either', 'Either is fine'], ['delivery', '🛵 Deliver to me'], ['pickup', '🏪 I’ll pick it up']], ['either'], { radio: true })}</fieldset>
             <label class="field"><span>Design details</span><textarea name="design_notes" maxlength="1500" placeholder="Colours, theme, message on the cake, toppers, packaging…"></textarea></label>
             <label class="field"><span>Your budget (₹)</span><input type="number" name="budget" min="100" step="50" inputmode="numeric" placeholder="e.g. 2500"><small class="hint">A guide for bakeries, not a limit.</small></label>
@@ -150,13 +148,13 @@ export function registerCustomer(route) {
       <div class="card center" style="padding:2rem 1.2rem">
         <div style="font-size:2.6rem" aria-hidden="true">🎂</div>
         <h1 style="font-size:1.9rem">${n ? 'Your request is on its way' : 'Request saved'}</h1>
-        ${n ? h`<p style="margin-inline:auto">We sent it to <b>${n} ${n === 1 ? 'bakery' : 'bakeries'}</b> that serve ${r.area}, make ${isItem(r.cake_type) ? r.cake_type.toLowerCase() : `${r.cake_type.toLowerCase()} cakes`} and are free on ${fmtDate(r.delivery_date)}. Each one decides on its own whether to quote.</p>
+        ${n ? h`<p style="margin-inline:auto">We sent it to <b>${n} ${n === 1 ? 'bakery' : 'bakeries'}</b> that serve ${r.area}, make what you asked for and are free on ${fmtDate(r.delivery_date)}. Each one decides on its own whether to quote.</p>
           <p class="muted" style="margin-inline:auto">Quotations usually start arriving within a few hours. We’ll notify you for each one, and you can compare them side by side. Quotes stay open until ${fmtDateTime(r.quotes_close_at)}.</p>`
     : h`<p style="margin-inline:auto">No registered bakery matches this request yet (area, date, egg preference or size). Your request stays open, and we’ll send it to bakeries that join or become available.</p>
           <p class="muted" style="margin-inline:auto">You can also try again later from the request page, or change your date or area with a new request.</p>`}
         <div class="row" style="justify-content:center;margin-top:1rem"><a class="btn primary" href="#/requests/${r.id}">View my request</a><a class="btn" href="#/dashboard">My cakes</a></div>
       </div>
-      <div class="card flat" style="margin-top:1rem"><h3>What happens next</h3><ol class="muted"><li>Bakeries review your photo and details, and send a price.</li><li>You compare quotations: price, delivery, preparation time, ratings.</li><li>You accept one and confirm your booking. Only then does that bakery get your phone number and address.</li></ol></div></section>` };
+      <div class="card flat" style="margin-top:1rem"><h3>What happens next</h3><ol class="muted"><li>Bakeries review your photo and details, and send a price.</li><li>You compare quotations: price, delivery, preparation time, ratings.</li><li>You accept one and confirm your booking. Only then does that bakery get your name and phone number.</li></ol></div></section>` };
   }, { roles: ['customer'], title: 'Request sent' });
 
   // ---------- Customer dashboard ----------
@@ -165,7 +163,7 @@ export function registerCustomer(route) {
     const live = orders.filter((o) => !['completed', 'cancelled'].includes(o.status) && o.status !== 'pending_booking');
     const pending = orders.filter((o) => o.status === 'pending_booking');
     const reqRow = (r) => h`<a class="card req" href="#/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph" aria-hidden="true">🎂</div>`}
-      <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${r.order && r.order.status !== r.status ? statusBadge(r.order.status) : statusBadge(r.status)}</div>
+      <div><div class="row between"><h3>${typeName(r.cake_type)} · ${r.flavor}</h3>${r.order && r.order.status !== r.status ? statusBadge(r.order.status) : statusBadge(r.status)}</div>
         <div class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} · ${r.area}</div>
         <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.status === 'open' ? h`<span class="badge ${r.quotes ? 'good' : ''}">${r.quotes ? `${r.quotes} price${r.quotes === 1 ? '' : 's'} received` : `Waiting for prices from ${r.matched} ${r.matched === 1 ? 'bakery' : 'bakeries'}`}</span>${r.best_total ? h`<span class="meta">Lowest ${money(r.best_total)}</span>` : ''}` : ''}</div>
         <span class="go">${r.status === 'open' && r.quotes ? 'Compare prices →' : 'View details →'}</span></div></a>`;
@@ -234,8 +232,8 @@ export function registerCustomer(route) {
       <div class="head"><div>${bakeryHead(q.bakery)}<div style="margin-top:.3rem">${rating(q.bakery)}</div>
         <div class="tags" style="margin-top:.4rem">${(fl[q.id] || []).map((t) => h`<span class="badge promo">${t}</span>`)}</div></div>
         <div class="price"><span class="badge final">Final quotation</span><div class="big">${money(q.total)}</div><small>${money(q.cake_price)} cake${q.delivery_charge ? ` + ${money(q.delivery_charge)} delivery` : ''}</small></div></div>
-      <dl class="facts"><div><dt>Cake</dt><dd>${sizeCheck(q)}</dd></div><div><dt>Your design</dt><dd>${feas(q)}</dd></div><div><dt>Preparation</dt><dd>${q.prep_hours} hours</dd></div>
-        <div><dt>Fulfilment</dt><dd>${fulfil(q)}</dd></div><div><dt>Valid for</dt><dd>${expired(q) ? 'Expired' : timeLeft(q.valid_until)}<br><small class="muted">until ${fmtDateTime(q.valid_until)}</small></dd></div></dl>
+      <dl class="facts"><div><dt>${isItem(d.request.cake_type) ? 'Order' : 'Cake'}</dt><dd>${sizeCheck(q)}</dd></div><div><dt>Your design</dt><dd>${feas(q)}</dd></div><div><dt>Preparation</dt><dd>${q.prep_hours} hours</dd></div>
+        <div><dt>Fulfilment</dt><dd>${fulfil(q)}</dd></div>${q.status === 'accepted' ? '' : h`<div><dt>Valid for</dt><dd>${expired(q) ? 'Expired' : timeLeft(q.valid_until)}<br><small class="muted">until ${fmtDateTime(q.valid_until)}</small></dd></div>`}</dl>
       ${q.design_note ? h`<p class="note-box info" style="margin:0"><b>About your design:</b> ${q.design_note}</p>` : ''}
       <details><summary>Price breakdown</summary><table class="breakdown" style="margin-top:.5rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${q.delivery_charge ? h`<tr><td>Delivery</td><td>${money(q.delivery_charge)}</td></tr>` : ''}<tr class="sum"><td>Total payable</td><td>${money(q.total)}</td></tr></table></details>
       ${q.notes ? h`<p class="small" style="margin:0"><b>Note from bakery:</b> ${q.notes}</p>` : ''}
@@ -271,19 +269,20 @@ export function registerCustomer(route) {
       const o = d.order;
       return h`<section class="page">
         <p><a href="#/dashboard">← My cakes</a></p>
-        <div class="page-head"><div><h1>${r.cake_type} cake · ${r.flavor}</h1><div class="status-line">${statusBadge(r.status)}${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
+        <div class="page-head"><div><h1>${typeName(r.cake_type)} · ${r.flavor}</h1><div class="status-line">${statusBadge(r.status)}${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
           ${['open', 'booking'].includes(r.status) && !(o && o.status !== 'pending_booking') ? h`<button class="btn ghost sm" id="cancel-req">Cancel request</button>` : ''}</div>
         ${o && o.status === 'pending_booking' ? h`<div class="note-box" style="margin-bottom:1rem"><b>Your booking isn’t finished yet.</b> The quotation is held for you until ${fmtDateTime(o.hold_expires_at)}. <a href="#/checkout/${o.id}">Continue booking</a></div>` : ''}
         ${o && o.status !== 'pending_booking' ? h`<div class="note-box" style="margin-bottom:1rem;background:var(--ok-t);border-color:#B7DFC3;color:var(--ok)"><b>Order ${STATUS_LABEL[o.status]?.toLowerCase() || o.status}.</b> <a href="#/orders/${o.id}">Track your order</a></div>` : ''}
         <div class="two-col">
           <div>
-            <div class="row between" style="margin-bottom:.8rem"><h2 style="margin:0">Quotations <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.counts.quoted} of ${d.counts.matched} bakeries${d.counts.declined ? ` · ${d.counts.declined} declined` : ''}</span></h2>
+            <div class="row between" style="margin-bottom:.8rem"><h2 style="margin:0">Quotations <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.counts.quoted} from ${d.counts.matched} ${d.counts.matched === 1 ? 'bakery' : 'bakeries'}${d.counts.declined ? ` · ${d.counts.declined} declined` : ''}</span></h2>
               ${live.length > 1 ? h`<div class="row"><div class="seg" role="group" aria-label="View"><button data-view="cards" aria-pressed="${view === 'cards'}">Cards</button><button data-view="table" aria-pressed="${view === 'table'}">Compare table</button></div>
                 <label class="sr" for="sort">Sort by</label><select id="sort" style="width:auto;min-height:38px"><option value="price" ${sort === 'price' ? 'selected' : ''}>Lowest total</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>Highest rated</option><option value="prep" ${sort === 'prep' ? 'selected' : ''}>Fastest</option></select></div>` : ''}</div>
             ${live.length ? (view === 'table' && live.length > 1 ? table(live) : h`<div class="stack">${list.map((q) => card(q, fl))}</div>`)
-    : h`<div class="empty"><h3>${d.counts.matched ? 'Waiting for quotations' : 'No matching bakeries yet'}</h3><p>${d.counts.matched ? `Your request reached ${d.counts.matched} bakeries. We’ll notify you as soon as one replies. Price isn’t everything, so wait for a few and compare ratings and timing too.` : 'No registered bakery fits this request right now.'}</p>${r.status === 'open' ? h`<button class="btn sm" id="rematch">Check for new bakeries</button>` : ''}</div>`}
+    : r.status !== 'open' ? h`<div class="empty"><h3>${r.status === 'cancelled' ? 'You cancelled this request' : 'This request has closed'}</h3><p>${r.status === 'cancelled' ? 'Bakeries can no longer send prices for it.' : 'No prices are available any more. A different date or budget may help.'}</p><a class="btn sm" href="#/request/new">Make a new request</a></div>`
+      : h`<div class="empty"><h3>${d.counts.matched ? 'Waiting for quotations' : 'No matching bakeries yet'}</h3><p>${d.counts.matched ? `Your request reached ${d.counts.matched} ${d.counts.matched === 1 ? 'bakery' : 'bakeries'}. We’ll notify you as soon as one replies. Price isn’t everything, so wait for a few and compare ratings and timing too.` : 'No registered bakery fits this request right now.'}</p><button class="btn sm" id="rematch">Check for new bakeries</button></div>`}
             ${live.length ? h`<p class="small muted" style="margin-top:.8rem">Prices marked <span class="badge final">Final quotation</span> are confirmed by the bakery and can be accepted. A quotation becomes an order only after you accept it and complete your booking.</p>` : ''}
-            ${d.awaiting.length ? h`<div class="section"><h2>Still to respond <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.awaiting.length}</span></h2>
+            ${d.awaiting.length && r.status === 'open' ? h`<div class="section"><h2>Still to respond <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.awaiting.length}</span></h2>
               <div class="stack">${d.awaiting.map((a) => h`<div class="card flat"><div class="row between"><div>${bakeryHead(a.bakery)}</div><div class="right"><span class="badge est">Estimate only</span>${a.estimate ? h`<div><b>about ${money(a.estimate)}</b></div><small class="muted">from their starting price per kg. Not a quotation, can’t be accepted.</small>` : h`<div class="small muted">No price guide published</div>`}</div></div></div>`)}</div></div>` : ''}
             ${threads()}
           </div>

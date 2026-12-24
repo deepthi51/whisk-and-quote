@@ -1,6 +1,8 @@
 // Background housekeeping. Runs every minute; each task is idempotent and also safe to run on demand.
 import { all, run, now, settingNum } from './db.js';
 import { releaseHold, completeOrder } from './orders.js';
+import { checkPayments } from './payments.js';
+import { runDeliveries } from './courier.js';
 import { notify, hoursFromNow } from './util.js';
 
 export function sweep() {
@@ -28,5 +30,11 @@ export function sweep() {
 
 export function startJobs() {
   sweep();
-  setInterval(() => { try { sweep(); } catch (e) { console.error('[jobs]', e); } }, 60_000).unref();
+  // Payments first, so a booking that was just paid for isn't released.
+  let busy = false; // a slow run must finish before the next one starts
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try { await checkPayments(); sweep(); await runDeliveries(); } catch (e) { console.error('[jobs]', e); } finally { busy = false; }
+  }, Number(process.env.JOBS_INTERVAL_MS) || 60_000).unref();
 }

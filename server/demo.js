@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { all, get, run, now, tx, UPLOAD_DIR } from './db.js';
+import { all, get, run, now, tx, UPLOAD_DIR, settingNum } from './db.js';
 import { hashPassword } from './auth.js';
 import { notify } from './util.js';
 
@@ -60,7 +60,7 @@ export async function seedDemoData() {
       uid, d.name, 'Demo Owner', '9000000001', `demo-${d.slug}@${DOMAIN}`, d.type, city.id, 'Sample address (demonstration)',
       'This is a fictional demonstration bakery used to show how profiles look. It is not a real business.',
       JSON.stringify(d.cats), JSON.stringify(d.flavors), d.eggless ? 1 : 0, d.perKg, 'Sample pricing for demonstration only.',
-      'Delivery within the city; charges depend on distance (demonstration).',
+      'Pickup from 9 am to 8 pm (demonstration).',
       JSON.stringify(Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((k) => [k, { closed: false, open: '09:00', close: '20:00' }]))),
       now(), now()).id;
     bakeryIds.push({ id: bid, uid });
@@ -91,6 +91,8 @@ export async function seedDemoData() {
                        cake_price, delivery_charge, total, payment_method, is_demo, created_at, confirmed_at, delivered_at, completed_at)
                      VALUES (?,?,?,?,'completed','delivery','Demo Customer',?,'17:00',1200,100,1300,'pay_later',1,?,?,?,?)`,
         rq, q, customer, b.id, date, past.toISOString(), past.toISOString(), past.toISOString(), past.toISOString()).id;
+      run("INSERT INTO request_recipients(request_id, bakery_id, status, score, created_at) VALUES (?,?,'quoted',50,?)", rq, b.id, past.toISOString());
+      for (const s of ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'completed']) run("INSERT INTO order_events(order_id, status, actor_role, created_at) VALUES (?,?,'system',?)", o, s, past.toISOString());
       run(`INSERT INTO reviews(order_id, bakery_id, customer_id, rating, design_rating, punctuality_rating, title, body, is_demo, created_at)
            VALUES (?,?,?,?,?,?,?,?,1,?)`, o, b.id, customer, rating, rating, 5, title, body, past.toISOString());
     });
@@ -111,7 +113,7 @@ export function scheduleDemoQuotes(requestId) {
         const weight = rq.weight_kg ?? Math.max(0.5, (rq.servings || 10) / 10);
         const base = Math.round((b.price_from_per_kg * weight * (0.95 + ((b.id * 7 + i * 13) % 40) / 100)) / 50) * 50;
         const design = 150 + ((b.id * 31) % 5) * 100;
-        const delivery = 60 + ((b.id * 11) % 4) * 30;
+        const delivery = settingNum('delivery_fee') || 0;
         const withChanges = i === 1;
         const breakdown = [{ label: `Cake base (${weight} kg)`, amount: base }, { label: 'Design & decoration', amount: design }];
         const price = base + design;

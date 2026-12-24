@@ -1,10 +1,10 @@
 import { get, run, now, tx, audit } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, rateLimit, HttpError } from '../lib/app.js';
-import { hashPassword, verifyPassword, fakeVerify, startSession, endSession, endAllSessions, requireAuth } from '../auth.js';
+import { hashPassword, verifyPassword, fakeVerify, startSession, endSession, endAllSessions, requireAuth, isKnownDevice } from '../auth.js';
 import { bakeryProfileSchema, checkBakeryProfile } from '../schemas.js';
 import { notifyAdmins } from '../util.js';
-import { sendOtp, checkOtp, verifyChannel } from '../otp.js';
+import { sendOtp, checkOtp, verifyChannel, canSend, sendResetCode, checkResetCode, keyFor } from '../otp.js';
 import { checkEmail } from '../emailcheck.js';
 
 async function requireGoodEmail(email) {
@@ -13,6 +13,10 @@ async function requireGoodEmail(email) {
 }
 
 const loginLimit = rateLimit({ windowMs: 10 * 60_000, max: 12, key: (req) => req.ip });
+// Counts guesses at one account from all addresses together. Browsers that signed in before are exempt (loginLimit still
+// applies), so a stranger guessing passwords can't lock the real owner out.
+const accountLimit = rateLimit({ windowMs: 60 * 60_000, max: 20, key: (email) => email,
+  message: 'Too many sign-in attempts for this account. Please try again in an hour, or use a browser you have signed in with before.' });
 const registerLimit = rateLimit({ windowMs: 60 * 60_000, max: 15, key: (req) => req.ip });
 
 export function meView(user) {
@@ -96,13 +100,13 @@ export default function (app) {
       const b = run(
         `INSERT INTO bakeries(user_id, name, owner_name, phone, email, type, city_id, address, serves_all_city, description,
            categories, flavors, offers_egg, offers_eggless, min_weight_kg, min_order_amount, price_from_per_kg, pricing_notes,
-           lead_time_hours, max_orders_per_day, offers_delivery, offers_pickup, delivery_notes, hours, license_no, status, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
+           lead_time_hours, max_orders_per_day, offers_delivery, offers_pickup, delivery_notes, hours, license_no, upi_id, status, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)`,
         u.id, d.name, d.owner_name, d.phone, d.email, d.type, d.city_id, d.address, d.serves_all_city, d.description,
         JSON.stringify(d.categories), JSON.stringify(d.flavors), d.offers_egg, d.offers_eggless,
         d.min_weight_kg ?? 0.5, d.min_order_amount ?? 0, d.price_from_per_kg, d.pricing_notes,
         d.lead_time_hours ?? 24, d.max_orders_per_day ?? 5, d.offers_delivery, d.offers_pickup, d.delivery_notes,
-        JSON.stringify(d.hours), d.license_no, now());
+        JSON.stringify(d.hours), d.license_no, d.upi_id, now());
       if (!d.serves_all_city) {
         for (const aid of new Set(d.area_ids)) {
           if (get('SELECT 1 FROM areas WHERE id = ? AND city_id = ?', aid, d.city_id)) {
@@ -122,11 +126,41 @@ export default function (app) {
     loginLimit(req);
     const d = validate({ email: r.email(), password: (v) => { if (typeof v !== 'string' || !v) throw new Error('Password is required.'); return v; } }, await req.json());
     const user = get('SELECT * FROM users WHERE email = ?', d.email);
+    const known = !!user && isKnownDevice(req, user.id);
+    if (!known) accountLimit(d.email); // before the slow check, so parallel guesses are counted too
     const generic = new HttpError(401, 'That email and password do not match.');
     if (!user) { await fakeVerify(d.password); throw generic; }
     if (!(await verifyPassword(d.password, user.password_hash))) throw generic;
+    if (!known) accountLimit.reset(d.email);
     if (user.status !== 'active') throw new HttpError(403, 'This account has been suspended. Please contact support.');
     startSession(req, res, user.id);
+    return meView(user);
+  });
+
+  // Forgotten password: a code goes to the account's email (or its verified phone if only text messages are set up).
+  app.post('/api/auth/forgot', async (req) => {
+    otpLimit(req);
+    const { email } = validate({ email: r.email() }, await req.json());
+    if (!canSend('email') && !canSend('phone')) throw badRequest('We can’t send codes right now. Please contact us to reset your password.');
+    const via = canSend('email') ? 'email' : 'phone';
+    const user = get("SELECT * FROM users WHERE email = ? AND status = 'active'", email);
+    // The same answer whether or not the account exists.
+    const sent = user && (via === 'email' || user.phone_verified) ? await sendResetCode(via, via === 'email' ? user.email : user.phone, user.email, req.ip) : null;
+    return { sent: true, via, dev_code: sent?.dev_code };
+  });
+
+  app.post('/api/auth/reset', async (req, res) => {
+    otpLimit(req);
+    const body = await req.json();
+    const d = validate({ email: r.email(), password: r.password('New password') }, body);
+    checkResetCode(d.email, body.otp);
+    const user = get("SELECT * FROM users WHERE email = ? AND status = 'active'", d.email);
+    if (!user) throw badRequest('That code is not correct.', { otp: 'That code is not correct.' });
+    run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(d.password), user.id);
+    endAllSessions(user.id);
+    accountLimit.reset(d.email);
+    startSession(req, res, user.id);
+    audit(user.id, 'account.password_reset', 'user', user.id);
     return meView(user);
   });
 
@@ -146,7 +180,9 @@ export default function (app) {
 
   app.post('/api/auth/profile', requireAuth, async (req) => {
     const d = validate({ name: r.str('Name', { min: 2, max: 80 }), phone: r.phone() }, await req.json());
-    run('UPDATE users SET name = ?, phone = ? WHERE id = ?', d.name, d.phone, req.user.id);
+    // A new number has not been verified yet.
+    const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || '');
+    run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.name, d.phone, same ? 1 : 0, req.user.id);
     return meView(get('SELECT * FROM users WHERE id = ?', req.user.id));
   });
 }

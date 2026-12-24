@@ -7,7 +7,7 @@ import { canViewFile } from '../files.js';
 import { bakeryPublic, areaNames } from '../views.js';
 import { bakeryStats, ratingBreakdown } from '../util.js';
 import { paymentsConfigured } from '../payments.js';
-import { phoneRequired, emailRequired, modeOf } from '../otp.js';
+import { phoneRequired, emailRequired, modeOf, canSend } from '../otp.js';
 import { emailCheckMode } from '../emailcheck.js';
 
 export default function (app) {
@@ -18,10 +18,10 @@ export default function (app) {
       ...c, areas: all('SELECT id, name FROM areas WHERE city_id = ? AND active = 1 ORDER BY name', c.id),
     }));
     return {
-      brand: BRAND,
+      brand: BRAND, support_email: (process.env.SUPPORT_EMAIL || '').trim() || null,
       demo_mode: process.env.DEMO_MODE === 'true',
       payments_enabled: paymentsConfigured(),
-      email_check: emailCheckMode() !== 'off', otp_cooldown: Number(process.env.OTP_COOLDOWN_SECONDS ?? 60), otp_phone: phoneRequired(), otp_email: emailRequired(), otp_phone_mode: modeOf('phone'), otp_email_mode: modeOf('email'),
+      email_check: emailCheckMode() !== 'off', otp_cooldown: Number(process.env.OTP_COOLDOWN_SECONDS ?? 60), otp_phone: phoneRequired(), otp_email: emailRequired(), otp_phone_mode: modeOf('phone'), otp_email_mode: modeOf('email'), can_reset: canSend('email') || canSend('phone'),
       pilot_free: settingBool('pilot_free'),
       min_lead_hours: settingNum('min_lead_hours'),
       quote_window_hours: settingNum('quote_window_hours'),

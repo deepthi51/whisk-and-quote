@@ -36,6 +36,7 @@ export default function (app) {
     const { fields, files } = await req.multipart({ maxFiles: 5 });
     let raw;
     try { raw = JSON.parse(fields.data || '{}'); } catch { throw badRequest('Malformed request.'); }
+    if (!raw?.delivery_date) throw badRequest('Please choose the date you need it.', { delivery_date: 'Please choose the date you need it.' });
     const d = validate(requestSchema, raw);
 
     const fieldErr = {};

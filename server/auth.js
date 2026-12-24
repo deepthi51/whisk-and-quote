@@ -6,6 +6,7 @@ import { unauthorized, forbidden } from './lib/app.js';
 const scrypt = promisify(crypto.scrypt);
 const N = 16384, R = 8, P = 1, KEYLEN = 64;
 const SESSION_DAYS = 14;
+const DEVICE_DAYS = 365;
 
 export async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
@@ -39,6 +40,18 @@ export function startSession(req, res, userId) {
     sha(token), userId, expires, now(), String(req.headers['user-agent'] || '').slice(0, 200));
   run('UPDATE users SET last_login_at = ? WHERE id = ?', now(), userId);
   res.setCookie('sid', token, { maxAge: SESSION_DAYS * 86400 });
+  if (!isKnownDevice(req, userId)) {
+    const device = crypto.randomBytes(32).toString('base64url');
+    run('INSERT INTO known_devices(token_hash, user_id, created_at) VALUES (?,?,?)', sha(device), userId, now());
+    res.setCookie('device', device, { maxAge: DEVICE_DAYS * 86400 });
+  }
+}
+
+/** Has this browser signed in to this account before? */
+export function isKnownDevice(req, userId) {
+  const t = req.cookies.device;
+  return !!t && !!get('SELECT 1 FROM known_devices WHERE token_hash = ? AND user_id = ? AND created_at > ?',
+    sha(t), userId, new Date(Date.now() - DEVICE_DAYS * 86400_000).toISOString());
 }
 
 export function endSession(req, res) {
@@ -49,6 +62,7 @@ export function endSession(req, res) {
 
 export function endAllSessions(userId) {
   run('DELETE FROM sessions WHERE user_id = ?', userId);
+  run('DELETE FROM known_devices WHERE user_id = ?', userId);
 }
 
 /** Global middleware: attaches req.user when the session cookie is valid. */

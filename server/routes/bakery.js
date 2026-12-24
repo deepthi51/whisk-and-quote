@@ -1,4 +1,4 @@
-import { all, get, run, now, tx, audit } from '../db.js';
+import { all, get, run, now, tx, audit, settingNum } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/app.js';
 import { requireBakery, requireApprovedBakery } from '../auth.js';
@@ -7,6 +7,7 @@ import { saveUpload, deleteFile } from '../files.js';
 import { j, notify, addHours } from '../util.js';
 import { requestForBakery, quoteView, areaNames } from '../views.js';
 import { isBakedItem } from '../constants.js';
+import { keyFor } from '../otp.js';
 
 function recipientFor(req) {
   const rec = get('SELECT * FROM request_recipients WHERE request_id = ? AND bakery_id = ?', req.params.id, req.bakery.id);
@@ -33,7 +34,7 @@ function privateProfile(b) {
     min_order_amount: b.min_order_amount, price_from_per_kg: b.price_from_per_kg, pricing_notes: b.pricing_notes,
     lead_time_hours: b.lead_time_hours, max_orders_per_day: b.max_orders_per_day,
     offers_delivery: !!b.offers_delivery, offers_pickup: !!b.offers_pickup, delivery_notes: b.delivery_notes,
-    hours: j(b.hours, {}), license_no: b.license_no, accepting_requests: !!b.accepting_requests,
+    hours: j(b.hours, {}), license_no: b.license_no, upi_id: b.upi_id, accepting_requests: !!b.accepting_requests,
     status: b.status, status_reason: b.status_reason, is_demo: !!b.is_demo,
     blackouts: all('SELECT day FROM bakery_blackouts WHERE bakery_id = ? ORDER BY day', b.id).map((x) => x.day),
     images: all('SELECT id, file_id, caption FROM bakery_images WHERE bakery_id = ? ORDER BY id DESC', b.id),
@@ -61,14 +62,15 @@ export default function (app) {
       run(`UPDATE bakeries SET name=?, owner_name=?, phone=?, type=?, city_id=?, address=?, serves_all_city=?, description=?,
              categories=?, flavors=?, offers_egg=?, offers_eggless=?, min_weight_kg=?, min_order_amount=?, price_from_per_kg=?,
              pricing_notes=?, lead_time_hours=?, max_orders_per_day=?, offers_delivery=?, offers_pickup=?, delivery_notes=?,
-             hours=?, license_no=? WHERE id = ?`,
+             hours=?, license_no=?, upi_id=? WHERE id = ?`,
         d.name, d.owner_name, d.phone, d.type, d.city_id, d.address, d.serves_all_city, d.description,
         JSON.stringify(d.categories), JSON.stringify(d.flavors), d.offers_egg, d.offers_eggless,
         d.min_weight_kg ?? 0.5, d.min_order_amount ?? 0, d.price_from_per_kg, d.pricing_notes,
         d.lead_time_hours ?? 24, d.max_orders_per_day ?? 5, d.offers_delivery, d.offers_pickup, d.delivery_notes,
-        JSON.stringify(d.hours), d.license_no, req.bakery.id);
+        JSON.stringify(d.hours), d.license_no, d.upi_id, req.bakery.id);
       saveAreas(req.bakery.id, d.city_id, d.area_ids, d.serves_all_city);
-      run('UPDATE users SET name = ?, phone = ? WHERE id = ?', d.owner_name, d.phone, req.user.id);
+      const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || ''); // a new number has not been verified yet
+      run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.owner_name, d.phone, same ? 1 : 0, req.user.id);
     });
     return privateProfile(get('SELECT * FROM bakeries WHERE id = ?', req.bakery.id));
   });
@@ -144,7 +146,7 @@ export default function (app) {
       return {
         ...requestForBakery(row), images: requestForBakery(row).images.slice(0, 1), received_at: row.received_at,
         recipient_status: row.recipient_status, bucket: bucketOf(rec, row, quote),
-        my_quote: quote ? { id: quote.id, status: quote.status, total: quote.total, valid_until: quote.valid_until } : null,
+        my_quote: quote ? { id: quote.id, status: quote.status, cake_price: quote.cake_price, valid_until: quote.valid_until } : null,
       };
     });
   });
@@ -191,8 +193,6 @@ export default function (app) {
     const d = validate(quoteSchema, await req.json());
     const f = {};
     if (d.feasibility === 'with_changes' && !d.design_note) f.design_note = 'Explain what you would change about the design.';
-    if (!d.offers_delivery && !d.offers_pickup) f.offers_delivery = 'Offer delivery, pickup, or both.';
-    if (request.fulfilment === 'delivery' && !d.offers_delivery) f.offers_delivery = 'The customer needs delivery for this order.';
     if (request.fulfilment === 'pickup' && !d.offers_pickup) f.offers_pickup = 'The customer plans to pick this order up.';
     const hoursLeft = (new Date(request.delivery_ts).getTime() - Date.now()) / 3600_000;
     if (d.prep_hours > hoursLeft) f.prep_hours = 'Preparation time is longer than the time left before the required date.';
@@ -207,7 +207,7 @@ export default function (app) {
     const first = Object.keys(f)[0];
     if (first) throw badRequest(f[first], f);
 
-    const delivery = d.offers_delivery ? (d.delivery_charge ?? 0) : 0;
+    const delivery = settingNum('delivery_fee') || 0;
     const validUntil = new Date(Math.min(Date.now() + d.validity_hours * 3600_000, new Date(request.delivery_ts).getTime())).toISOString();
     const existing = get('SELECT * FROM quotations WHERE request_id = ? AND bakery_id = ?', request.id, req.bakery.id);
     if (existing?.status === 'accepted') throw conflict('The customer has already accepted your quotation.');
@@ -253,15 +253,15 @@ export default function (app) {
     const id = req.bakery.id;
     const funnel = get(
       `SELECT COUNT(*) AS received, SUM(status = 'quoted') AS quoted, SUM(status = 'declined') AS declined FROM request_recipients WHERE bakery_id = ?`, id);
-    const won = get("SELECT COUNT(*) AS n FROM orders WHERE bakery_id = ? AND confirmed_at IS NOT NULL", id).n;
+    const won = get("SELECT COUNT(DISTINCT request_id) AS n FROM orders WHERE bakery_id = ? AND confirmed_at IS NOT NULL", id).n;
     const money = get(
-      `SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN total END), 0) AS earned,
+      `SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN cake_price END), 0) AS earned,
               COALESCE(SUM(CASE WHEN status = 'completed' THEN commission_amount END), 0) AS commission,
-              COALESCE(SUM(CASE WHEN status IN ('confirmed','preparing','ready','out_for_delivery','delivered') THEN total END), 0) AS upcoming,
+              COALESCE(SUM(CASE WHEN status IN ('confirmed','preparing','ready','out_for_delivery','delivered') THEN cake_price END), 0) AS upcoming,
               SUM(status = 'completed') AS completed, SUM(status IN ('confirmed','preparing','ready','out_for_delivery')) AS active
          FROM orders WHERE bakery_id = ?`, id);
     const monthly = all(
-      `SELECT substr(completed_at, 1, 7) AS month, COUNT(*) AS orders, SUM(total) AS total FROM orders
+      `SELECT substr(completed_at, 1, 7) AS month, COUNT(*) AS orders, SUM(cake_price) AS total FROM orders
         WHERE bakery_id = ? AND status = 'completed' GROUP BY month ORDER BY month DESC LIMIT 6`, id);
     return { funnel: { received: funnel.received || 0, quoted: funnel.quoted || 0, declined: funnel.declined || 0, won },
       earnings: { earned: money.earned, commission: money.commission, net: money.earned - money.commission, upcoming: money.upcoming, completed: money.completed || 0, active: money.active || 0 },
