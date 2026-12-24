@@ -3,6 +3,7 @@ import { render, h, state, GET, POST, PUT, $, $$, go, imgUrl, money, stars, demo
 import { options, tabs, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
+const VEHICLE = { scooter: '🛵 Scooter', car: '🚗 Car' };
 const SECTIONS = [['', 'Overview'], ['bakeries', 'Bakeries'], ['requests', 'Requests'], ['orders', 'Orders'], ['deliveries', 'Deliveries'], ['payments', 'Payments'], ['disputes', 'Disputes'], ['users', 'Accounts'], ['reviews', 'Reviews'], ['settings', 'Settings'], ['cities', 'Cities']];
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const BK_STATUS = { pending: ['pending_booking', 'Pending'], approved: ['confirmed', 'Approved'], rejected: ['cancelled', 'Rejected'], suspended: ['cancelled', 'Suspended'] };
@@ -107,8 +108,10 @@ const load = {
 
   async deliveries() {
     const list = await GET('/api/admin/deliveries');
-    return { html: shell('deliveries', h`<p class="muted">Orders that need to reach a customer, soonest first. Riders are booked by themselves once the Borzo token is added. Until then, open an order to add the rider.</p>
-      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Needed</th><th>From</th><th>To</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.bakery_name}<br><small class="muted">${o.bakery_address}</small></td><td>${o.area}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td>${o.rider_name || (o.rider_error ? h`<span class="badge bad">Needs you</span>` : o.automatic ? h`<span class="badge">Automatic</span>` : h`<span class="badge warn">Not booked</span>`)}${o.cost ? h`<br><small class="muted">${money(o.cost)}</small>` : ''}</td><td><a href="#/orders/${o.id}">${o.rider_name || (o.automatic && !o.rider_error) ? 'Open' : 'Book rider'}</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><h2>No deliveries</h2><p>Confirmed delivery orders appear here.</p></div>`}`) };
+    const who = (o) => o.rider_name ? o.rider_name
+      : o.rider_error ? h`<span class="badge bad">Needs you</span>` : o.automatic ? h`<span class="badge">Automatic</span>` : h`<span class="badge warn">Not booked</span>`;
+    return { html: shell('deliveries', h`<p class="muted">Orders that need to reach a customer, soonest first. Small cakes go by scooter, bigger ones by car. Open an order to add the rider or change the vehicle. One driver can take several orders: add the same name and phone to each.${list.some((o) => o.automatic) ? ' Scooters marked “Automatic” are booked by themselves.' : ''}</p>
+      ${list.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Needed</th><th>Vehicle</th><th>From</th><th>To</th><th>Status</th><th>Rider</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td class="nowrap">${VEHICLE[o.vehicle] || '—'}</td><td>${o.bakery_name}<br><small class="muted">${o.bakery_address}</small></td><td>${o.area}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td>${who(o)}${o.cost ? h`<br><small class="muted">${money(o.cost)}</small>` : ''}</td><td><a href="#/orders/${o.id}">${o.rider_name || (o.automatic && !o.rider_error) ? 'Open' : 'Book rider'}</a></td></tr>`)}</tbody></table></div>` : h`<div class="empty"><h2>No deliveries</h2><p>Confirmed delivery orders appear here.</p></div>`}`) };
   },
 
   async payments() {
@@ -185,7 +188,14 @@ const load = {
         ${toggle('subscriptions_enabled', 'Optional bakery subscriptions', 'Lets bakeries choose a paid plan (managed below).')}
         ${toggle('promoted_enabled', 'Promoted listings', 'Promoted bakeries are listed first and always labelled “Promoted”.')}
         <h2 style="margin-top:1.4rem">Marketplace rules</h2>
-        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('delivery_fee', 'Delivery charge (₹)', 0, 5000)}${numF('rider_lead_hours', 'Book riders (hours before)', 2, 24)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
+        <div class="two">${numF('quote_window_hours', 'Quote window (hours)', 1, 168)}${numF('min_lead_hours', 'Earliest delivery (hours from now)', 1, 168)}${numF('max_bakeries_per_request', 'Bakeries per request', 1, 100)}${numF('booking_hold_minutes', 'Booking hold (minutes)', 10, 1440)}${numF('rider_lead_hours', 'Book riders (hours before)', 2, 24)}${numF('auto_complete_hours', 'Auto-complete after delivery (hours)', 1, 240)}</div>
+        <h2 style="margin-top:1.4rem">Delivery charge</h2><p class="muted small">Added when the customer books, from the distance between the bakery’s pincode and theirs. If we can’t work out the distance, only the first amount is charged. Pickup is free.</p>
+        <h3>🛵 By scooter</h3>
+        <div class="two">${numF('scooter_max_kg', 'Cakes up to (kg)', 0.5, 20, 0.5)}${numF('scooter_max_pieces', 'Cupcakes, brownies… up to (pieces)', 1, 1000)}${numF('delivery_fee', 'Charge for a short trip (₹)', 0, 5000)}${numF('delivery_base_km', 'Short trip means up to (km)', 0, 200)}${numF('delivery_per_km', 'Then, for each extra km (₹)', 0, 500, 0.5)}</div>
+        <p class="note-box" id="fee-example" style="margin-bottom:1rem"></p>
+        <h3>🚗 By car</h3><p class="muted small">Heavier cakes, all tiered cakes and bigger orders.</p>
+        <div class="two">${numF('car_fee', 'Charge for a short trip (₹)', 0, 10000)}${numF('car_base_km', 'Short trip means up to (km)', 0, 200)}${numF('car_per_km', 'Then, for each extra km (₹)', 0, 500, 0.5)}${numF('delivery_max_km', 'Farthest we deliver (km)', 1, 500)}</div>
+        <p class="note-box" id="car-example" style="margin-bottom:1rem"></p>
         <button class="btn primary" type="submit">Save settings</button></form>
       ${state.config.demo_mode ? h`<div class="card"><h2>Demonstration data</h2><p class="muted small">Sample bakeries, quotations and reviews are labelled “Demo”. Remove them before going live.</p><button class="btn danger sm" id="clear-demo">Delete all demo data</button></div>` : ''}
       </div><div class="stack"><div class="card"><h2>Subscription plans</h2><p class="muted small">Plans take effect only when subscriptions are switched on.</p><div class="stack">${plans.map(planRow)}</div>
@@ -193,9 +203,14 @@ const load = {
         <div class="card"><h2>Recent admin activity</h2>${audit.length ? h`<table class="data"><tbody>${audit.slice(0, 15).map((a) => h`<tr><td class="nowrap">${ago(a.created_at)}</td><td>${a.actor || 'system'}</td><td>${a.action}${a.target_id ? ` #${a.target_id}` : ''}</td></tr>`)}</tbody></table>` : h`<p class="muted small">Nothing yet.</p>`}</div></div></div>`),
     setup: (app) => {
       const f = $('#sf', app);
+      const example = () => [['#fee-example', 'delivery'], ['#car-example', 'car']].forEach(([id, k]) => {
+        const [fee, near, perKm] = ['fee', 'base_km', 'per_km'].map((n) => Number(val(f, `${k}_${n}`)));
+        $(id, app).textContent = `Example: ${[5, 10, 20].map((km) => `${km} km = ${money(Math.round(fee + Math.max(0, km - near) * perKm))}`).join(', ')}.`;
+      });
+      f.addEventListener('input', example); example();
       f.addEventListener('submit', (e) => { e.preventDefault(); submitting(f, async () => {
         const body = {}; for (const n of ['pilot_free', 'commission_enabled', 'subscriptions_enabled', 'promoted_enabled']) body[n] = checked(f, n);
-        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'delivery_fee', 'rider_lead_hours', 'auto_complete_hours']) body[n] = Number(val(f, n));
+        for (const n of ['commission_percent', 'quote_window_hours', 'min_lead_hours', 'max_bakeries_per_request', 'booking_hold_minutes', 'delivery_fee', 'delivery_base_km', 'delivery_per_km', 'car_fee', 'car_base_km', 'car_per_km', 'scooter_max_kg', 'scooter_max_pieces', 'delivery_max_km', 'rider_lead_hours', 'auto_complete_hours']) body[n] = Number(val(f, n));
         await PUT('/api/admin/settings', body); toast('Settings saved.'); }); });
       app.addEventListener('submit', (e) => {
         const p = e.target.closest('form.plan'); const np = e.target.closest('#np');

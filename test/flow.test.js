@@ -62,7 +62,7 @@ const ctx = {};
 function bakeryPayload(n, over = {}) {
   return {
     name: `Test Bakery ${n}`, owner_name: `Owner ${n}`, email: `bakery${n}@test.example`, phone: `98765432${10 + n}`,
-    password: 'Passw0rdTest', type: n === 1 ? 'shop' : 'home', city_id: ctx.cityId, address: `${n} Test Street, Hyderabad`,
+    password: 'Passw0rdTest', type: n === 1 ? 'shop' : 'home', city_id: ctx.cityId, address: `${n} Test Street, Hyderabad`, pincode: '500072',
     serves_all_city: false, area_ids: [ctx.areaA], description: 'Test bakery', categories: ['Birthday', 'Anniversary'],
     flavors: ['Vanilla', 'Chocolate truffle'], offers_egg: true, offers_eggless: true, min_weight_kg: 0.5, min_order_amount: 0,
     price_from_per_kg: 800, lead_time_hours: 12, max_orders_per_day: 5, offers_delivery: true, offers_pickup: true, accept_terms: true,
@@ -250,13 +250,13 @@ test('bakeries quote independently with validated pricing', async () => {
   assert.equal(cmp.status, 200);
   assert.equal(cmp.data.quotes.length, 2);
   const totals = cmp.data.quotes.map((q) => q.total).sort((a, b) => a - b);
-  assert.deepEqual(totals, [1400, 2000], 'server adds its own delivery charge to the breakdown');
+  assert.deepEqual(totals, [1300, 1900], 'a quote is the bakery’s price only; delivery is added at booking');
   assert.equal(cmp.data.counts.matched, 2);
   ctx.quotes = Object.fromEntries(cmp.data.quotes.map((q) => [q.total, q]));
 });
 
 test('accept -> booking -> confirmed order; other quotes released', async () => {
-  const pick = ctx.quotes[2000];
+  const pick = ctx.quotes[1900];
   const acc = await ctx.cust.post(`/api/quotations/${pick.id}/accept`);
   assert.equal(acc.status, 200);
   ctx.orderId = acc.data.order_id;
@@ -265,14 +265,14 @@ test('accept -> booking -> confirmed order; other quotes released', async () => 
   assert.equal(pending.data.order.status, 'pending_booking');
   assert.equal((await ctx.b[0].get(`/api/orders/${ctx.orderId}`)).status, 403);
   // can't accept a second quote while one is awaiting booking
-  assert.equal((await ctx.cust.post(`/api/quotations/${ctx.quotes[1400].id}/accept`)).status, 409);
+  assert.equal((await ctx.cust.post(`/api/quotations/${ctx.quotes[1300].id}/accept`)).status, 409);
   // booking validation
   const noAddr = await ctx.cust.post(`/api/orders/${ctx.orderId}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya', contact_phone: '9876500001', payment_method: 'pay_later' });
   assert.equal(noAddr.status, 400);
   // online payment is not configured -> refused
   const online = await ctx.cust.post(`/api/orders/${ctx.orderId}/confirm`, { fulfilment: 'pickup', contact_name: 'Priya', contact_phone: '9876500001', payment_method: 'online' });
   assert.equal(online.status, 400);
-  const ok = await ctx.cust.post(`/api/orders/${ctx.orderId}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya Sharma', contact_phone: '9876500001', delivery_address: '12 Rose Villa, Kukatpally, Hyderabad', payment_method: 'pay_later' });
+  const ok = await ctx.cust.post(`/api/orders/${ctx.orderId}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya Sharma', contact_phone: '9876500001', delivery_address: '12 Rose Villa, Kukatpally, Hyderabad', delivery_pincode: '500072', payment_method: 'pay_later' });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   const o = await ctx.cust.get(`/api/orders/${ctx.orderId}`);
   assert.equal(o.data.order.status, 'confirmed');

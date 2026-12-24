@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { all, get, run, now, tx, UPLOAD_DIR, settingNum } from './db.js';
+import { all, get, run, now, tx, UPLOAD_DIR } from './db.js';
 import { hashPassword } from './auth.js';
 import { notify } from './util.js';
 
@@ -113,7 +113,7 @@ export function scheduleDemoQuotes(requestId) {
         const weight = rq.weight_kg ?? Math.max(0.5, (rq.servings || 10) / 10);
         const base = Math.round((b.price_from_per_kg * weight * (0.95 + ((b.id * 7 + i * 13) % 40) / 100)) / 50) * 50;
         const design = 150 + ((b.id * 31) % 5) * 100;
-        const delivery = settingNum('delivery_fee') || 0;
+        const delivery = 0; // added at checkout
         const withChanges = i === 1;
         const breakdown = [{ label: `Cake base (${weight} kg)`, amount: base }, { label: 'Design & decoration', amount: design }];
         const price = base + design;

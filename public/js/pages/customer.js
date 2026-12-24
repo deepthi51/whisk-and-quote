@@ -231,11 +231,11 @@ export function registerCustomer(route) {
     const card = (q, fl) => h`<article class="card quote ${(fl[q.id] || []).includes('Lowest price') && d.quotes.length > 1 ? 'best' : ''}" aria-label="Quotation from ${q.bakery.name}">
       <div class="head"><div>${bakeryHead(q.bakery)}<div style="margin-top:.3rem">${rating(q.bakery)}</div>
         <div class="tags" style="margin-top:.4rem">${(fl[q.id] || []).map((t) => h`<span class="badge promo">${t}</span>`)}</div></div>
-        <div class="price"><span class="badge final">Final quotation</span><div class="big">${money(q.total)}</div><small>${money(q.cake_price)} cake${q.delivery_charge ? ` + ${money(q.delivery_charge)} delivery` : ''}</small></div></div>
+        <div class="price"><span class="badge final">Final quotation</span><div class="big">${money(q.total)}</div><small>${q.offers_delivery ? '+ delivery, by distance' : 'pickup only'}</small></div></div>
       <dl class="facts"><div><dt>${isItem(d.request.cake_type) ? 'Order' : 'Cake'}</dt><dd>${sizeCheck(q)}</dd></div><div><dt>Your design</dt><dd>${feas(q)}</dd></div><div><dt>Preparation</dt><dd>${q.prep_hours} hours</dd></div>
         <div><dt>Fulfilment</dt><dd>${fulfil(q)}</dd></div>${q.status === 'accepted' ? '' : h`<div><dt>Valid for</dt><dd>${expired(q) ? 'Expired' : timeLeft(q.valid_until)}<br><small class="muted">until ${fmtDateTime(q.valid_until)}</small></dd></div>`}</dl>
       ${q.design_note ? h`<p class="note-box info" style="margin:0"><b>About your design:</b> ${q.design_note}</p>` : ''}
-      <details><summary>Price breakdown</summary><table class="breakdown" style="margin-top:.5rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${q.delivery_charge ? h`<tr><td>Delivery</td><td>${money(q.delivery_charge)}</td></tr>` : ''}<tr class="sum"><td>Total payable</td><td>${money(q.total)}</td></tr></table></details>
+      <details><summary>Price breakdown</summary><table class="breakdown" style="margin-top:.5rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}<tr class="sum"><td>Total payable</td><td>${money(q.total)}</td></tr></table></details>
       ${q.notes ? h`<p class="small" style="margin:0"><b>Note from bakery:</b> ${q.notes}</p>` : ''}
       <div class="row between">${q.status === 'accepted' ? h`<span class="badge good">You accepted this quotation</span>` : q.status === 'expired' || expired(q) ? h`<span class="badge bad">Expired</span>` : ''}
         ${canAccept(q) ? h`<button class="btn primary" data-accept="${q.id}" data-name="${q.bakery.name}">Accept this quotation</button>` : ''}</div>
@@ -244,8 +244,8 @@ export function registerCustomer(route) {
     const table = (list) => h`<div class="tbl-wrap"><table class="cmp"><thead><tr><th scope="col"><span class="sr">Detail</span></th>${list.map((q) => h`<th scope="col">${q.bakery.name}</th>`)}</tr></thead><tbody>
       <tr><th scope="row">Status</th>${list.map((q) => h`<td><span class="badge final">Final quotation</span></td>`)}</tr>
       <tr><th scope="row">Cake price</th>${list.map((q) => h`<td>${money(q.cake_price)}</td>`)}</tr>
-      <tr><th scope="row">Delivery</th>${list.map((q) => h`<td>${q.delivery_charge ? money(q.delivery_charge) : 'None'}</td>`)}</tr>
-      <tr><th scope="row">Total payable</th>${list.map((q) => h`<td><b style="font-size:1.05rem">${money(q.total)}</b></td>`)}</tr>
+      <tr><th scope="row">Delivery</th>${list.map((q) => h`<td>${q.offers_delivery ? 'Added at booking' : 'Pickup only'}</td>`)}</tr>
+      <tr><th scope="row">Price</th>${list.map((q) => h`<td><b style="font-size:1.05rem">${money(q.total)}</b></td>`)}</tr>
       <tr><th scope="row">Size &amp; flavour</th>${list.map((q) => h`<td>${sizeCheck(q)}</td>`)}</tr>
       <tr><th scope="row">Your design</th>${list.map((q) => h`<td>${feas(q)}${q.design_note ? h`<br><small>${q.design_note}</small>` : ''}</td>`)}</tr>
       <tr><th scope="row">Preparation</th>${list.map((q) => h`<td>${q.prep_hours} hours</td>`)}</tr>
@@ -281,7 +281,7 @@ export function registerCustomer(route) {
             ${live.length ? (view === 'table' && live.length > 1 ? table(live) : h`<div class="stack">${list.map((q) => card(q, fl))}</div>`)
     : r.status !== 'open' ? h`<div class="empty"><h3>${r.status === 'cancelled' ? 'You cancelled this request' : 'This request has closed'}</h3><p>${r.status === 'cancelled' ? 'Bakeries can no longer send prices for it.' : 'No prices are available any more. A different date or budget may help.'}</p><a class="btn sm" href="#/request/new">Make a new request</a></div>`
       : h`<div class="empty"><h3>${d.counts.matched ? 'Waiting for quotations' : 'No matching bakeries yet'}</h3><p>${d.counts.matched ? `Your request reached ${d.counts.matched} ${d.counts.matched === 1 ? 'bakery' : 'bakeries'}. We’ll notify you as soon as one replies. Price isn’t everything, so wait for a few and compare ratings and timing too.` : `No bakery can make this for your date yet. Your request stays open and we’ll send it to any bakery that starts to fit. You can also try another date with a new request.`}</p><button class="btn sm" id="rematch">Check for new bakeries</button></div>`}
-            ${live.length ? h`<p class="small muted" style="margin-top:.8rem">Prices marked <span class="badge final">Final quotation</span> are confirmed by the bakery and can be accepted. A quotation becomes an order only after you accept it and complete your booking.</p>` : ''}
+            ${live.length ? h`<p class="small muted" style="margin-top:.8rem">Prices marked <span class="badge final">Final quotation</span> are confirmed by the bakery and can be accepted. If you want it delivered, the delivery charge depends on the distance: you’ll see it before you confirm. Pickup is free. A quotation becomes an order only after you accept it and complete your booking.</p>` : ''}
             ${d.awaiting.length && r.status === 'open' ? h`<div class="section"><h2>Still to respond <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${d.awaiting.length}</span></h2>
               <div class="stack">${d.awaiting.map((a) => h`<div class="card flat"><div class="row between"><div>${bakeryHead(a.bakery)}</div><div class="right"><span class="badge est">Estimate only</span>${a.estimate ? h`<div><b>about ${money(a.estimate)}</b></div><small class="muted">from their starting price per kg. Not a quotation, can’t be accepted.</small>` : h`<div class="small muted">No price guide published</div>`}</div></div></div>`)}</div></div>` : ''}
             ${threads()}

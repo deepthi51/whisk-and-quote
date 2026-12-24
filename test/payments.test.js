@@ -49,7 +49,7 @@ async function book(fulfilment = 'delivery', deliveryDay = 5) {
   assert.deepEqual(ok.data, { requires_payment: true }, JSON.stringify(ok.data));
   return id;
 }
-const details = { contact_name: 'Priya', contact_phone: '9876500001', delivery_address: '12 Rose Villa, Kukatpally', payment_method: 'online' };
+const details = { contact_name: 'Priya', contact_phone: '9876500001', delivery_address: '12 Rose Villa, Kukatpally', delivery_pincode: '500072', payment_method: 'online' };
 async function pay(id, paymentId) {
   const p = (await cust.post(`/api/orders/${id}/pay/create`)).data;
   return cust.post(`/api/orders/${id}/pay/verify`, { gateway_order_id: p.gateway_order_id, payment_id: paymentId, signature: sign(p.gateway_order_id, paymentId) });
@@ -84,7 +84,7 @@ before(async () => {
   const c = await cust.post('/api/auth/register', { name: 'Priya Sharma', email: 'priya@test.example', phone: '9876500001', password: 'Passw0rdTest', accept_terms: true });
   assert.equal(c.status, 200, JSON.stringify(c.data));
   const b = await baker.post('/api/auth/register-bakery', { name: 'Pay Bakery', owner_name: 'Owner', email: 'b@test.example', phone: '9876543211', password: 'Passw0rdTest', type: 'home', city_id: cityId,
-    address: '1 Test Street, Hyderabad', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_pickup: true, max_orders_per_day: 1, upi_id: 'Baker@OkAxis', accept_terms: true });
+    address: '1 Test Street, Hyderabad', pincode: '500072', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_pickup: true, max_orders_per_day: 1, upi_id: 'Baker@OkAxis', accept_terms: true });
   assert.equal(b.status, 200, JSON.stringify(b.data));
   await admin.post('/api/auth/login', { email: 'admin@test.example', password: 'AdminPass123' });
   assert.equal((await admin.post(`/api/admin/bakeries/${b.data.bakery.id}/status`, { action: 'approve' })).status, 200);

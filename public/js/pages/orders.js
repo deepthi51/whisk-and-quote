@@ -106,26 +106,47 @@ export function registerOrders(route) {
         <fieldset class="field" data-field="fulfilment"><legend>How would you like to receive it?</legend>${chips('fulfilment', choices, [initial], { radio: true })}</fieldset>
         <div class="two"><label class="field"><span>Contact name</span><input type="text" name="contact_name" value="${state.me.name}" maxlength="80" required autocomplete="name"></label>
           <label class="field"><span>Phone number</span><input type="tel" name="contact_phone" value="${state.me.phone || ''}" required inputmode="tel" autocomplete="tel"></label></div>
-        <label class="field" id="addr" data-field="delivery_address"><span>Delivery address</span><textarea name="delivery_address" maxlength="300" style="min-height:84px" autocomplete="street-address">${r.delivery_address || ''}</textarea><small class="hint">Shared only with the rider who brings your cake.</small></label>
+        <div id="addr"><label class="field" data-field="delivery_address"><span>Delivery address</span><textarea name="delivery_address" maxlength="300" style="min-height:84px" autocomplete="street-address">${r.delivery_address || ''}</textarea><small class="hint">Shared only with the rider who brings your cake.</small></label>
+          <label class="field" data-field="delivery_pincode"><span>Pincode</span><input type="text" name="delivery_pincode" inputmode="numeric" maxlength="6" placeholder="e.g. 500072" autocomplete="postal-code" style="max-width:12rem"><small class="hint" id="dist" aria-live="polite">Enter it to see the delivery charge.</small></label></div>
         <label class="field"><span>Note for the bakery (optional)</span><textarea name="customer_note" maxlength="500" style="min-height:70px" placeholder="Name on the cake, gate code, best time to call…"></textarea></label>
         <fieldset class="field" data-field="payment_method"><legend>Payment</legend>
           <input type="hidden" name="payment_method" value="${online ? 'online' : 'pay_later'}">
           <p class="small" style="margin:0">${online ? 'Pay now by UPI, card or net banking. Razorpay handles the payment securely. Your booking is confirmed as soon as you pay.' : 'Pay when you get your cake. No payment is taken on this site.'}</p></fieldset>
-        <div class="sticky-sum"><div><span class="muted small">Total payable</span><br><b id="tot">${money(o.total)}</b></div><button class="btn primary" type="submit">${online ? 'Pay and confirm' : 'Confirm booking'}</button></div>
+        <div class="sticky-sum"><div><span class="muted small">Total payable</span><br><b id="tot">${money(q.cake_price)}</b></div><button class="btn primary" type="submit">${online ? 'Pay and confirm' : 'Confirm booking'}</button></div>
         <p class="row" style="margin-top:.8rem"><button class="btn ghost sm" type="button" id="release">Cancel and release this quotation</button></p>
       </form>
       <aside class="stack"><div class="card"><h3>${b.name} ${demoBadge(b.is_demo)}</h3>
         <dl class="kv"><dt>${isItem(r.cake_type) ? 'Order' : 'Cake'}</dt><dd>${quoteSize(q, r.cake_type)}</dd><dt>For</dt><dd>${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)}</dd><dt>Design</dt><dd>${q.feasibility === 'yes' ? 'Can make as shown' : 'With changes'}</dd></dl>
         ${q.design_note ? h`<p class="small"><b>Design note:</b> ${q.design_note}</p>` : ''}
-        <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}<tr id="drow"><td>Delivery</td><td id="dch">${money(q.delivery_charge)}</td></tr><tr class="sum"><td>Total payable</td><td id="tot2">${money(o.total)}</td></tr></table>
+        <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}<tr id="drow"><td>Delivery</td><td id="dch"></td></tr><tr class="sum"><td>Total payable</td><td id="tot2">${money(q.cake_price)}</td></tr></table>
         <p class="small muted">Booking confirms your order with the bakery. You can still cancel from the order page while it’s being prepared.</p></div></aside></div></section>`,
     setup: (app) => {
-      const f = $('#f', app);
+      const f = $('#f', app); let charge = null; let asked = 0;
       const sync = () => {
         const del = val(f, 'fulfilment') === 'delivery';
         $('#addr', app).hidden = !del; $('#drow', app).hidden = !del;
-        const t = money(q.cake_price + (del ? q.delivery_charge : 0)); $('#tot', app).textContent = t; $('#tot2', app).textContent = t;
+        $('#dch', app).textContent = charge == null ? 'Enter your pincode' : money(charge);
+        const t = money(q.cake_price + (del ? charge || 0 : 0)) + (del && charge == null ? ' + delivery' : ''); $('#tot', app).textContent = t; $('#tot2', app).textContent = t;
       };
+      // The charge depends on the distance, so ask for it as soon as the pincode is complete.
+      const pin = f.elements.delivery_pincode;
+      const price = async () => {
+        const code = pin.value.trim(); const note = $('#dist', app); charge = null; note.style.color = '';
+        note.textContent = 'Enter it to see the delivery charge.'; sync();
+        const address = val(f, 'delivery_address');
+        const seq = ++asked;
+        if (!/^\d{6}$/.test(code)) return;
+        try {
+          const c = await POST(`/api/orders/${o.id}/delivery-charge`, { pincode: code, address: address || null });
+          if (seq !== asked) return;
+          charge = c.charge; note.textContent = `Delivery: ${money(c.charge)}${c.km != null ? ` (${c.vehicle === 'car' ? 'by car, ' : ''}about ${Math.max(1, c.km)} km from the bakery)` : c.vehicle === 'car' ? ' (by car)' : ''}.`; sync();
+        } catch (er) { if (seq === asked) { note.textContent = er.message; note.style.color = 'var(--bad)'; } }
+      };
+      pin.addEventListener('input', price);
+      let wait; // a delivery company prices the exact address, so ask again when it changes
+      if (state.config.live_delivery) f.elements.delivery_address.addEventListener('input', () => { charge = null; asked += 1; sync(); clearTimeout(wait); wait = setTimeout(price, 800); });
+      // Most people type the pincode at the end of the address: use it.
+      f.elements.delivery_address.addEventListener('input', (e) => { const m = /\b[1-9]\d{5}\b/.exec(e.target.value); if (m && !pin.value) { pin.value = m[0]; price(); } });
       $$('[name=fulfilment]', f).forEach((x) => x.addEventListener('change', sync)); sync();
       const tick = () => {
         const ms = new Date(o.hold_expires_at).getTime() - Date.now();
@@ -141,7 +162,12 @@ export function registerOrders(route) {
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         submitting(f, async () => {
-          const res = await POST(`/api/orders/${o.id}/confirm`, { fulfilment: val(f, 'fulfilment'), contact_name: val(f, 'contact_name'), contact_phone: val(f, 'contact_phone'), delivery_address: val(f, 'delivery_address') || null, customer_note: val(f, 'customer_note') || null, payment_method: val(f, 'payment_method') });
+          const del = val(f, 'fulfilment') === 'delivery';
+          if (del && !/^\d{6}$/.test(val(f, 'delivery_pincode'))) throw new ApiError(400, 'Please enter the 6-digit pincode.', { delivery_pincode: 'Please enter the 6-digit pincode.' });
+          if (del && charge == null) await price();
+          if (del && charge == null) throw new ApiError(400, $('#dist', app).textContent);
+          let res;
+          try { res = await POST(`/api/orders/${o.id}/confirm`, { delivery_pincode: del ? val(f, 'delivery_pincode') : null, delivery_charge: del ? charge : 0, fulfilment: val(f, 'fulfilment'), contact_name: val(f, 'contact_name'), contact_phone: val(f, 'contact_phone'), delivery_address: val(f, 'delivery_address') || null, customer_note: val(f, 'customer_note') || null, payment_method: val(f, 'payment_method') }); } catch (er) { if (er.status === 409 && del) price(); throw er; }
           if (res.requires_payment) {
             await loadRazorpay();
             const p = await POST(`/api/orders/${o.id}/pay/create`);
@@ -193,6 +219,7 @@ export function registerOrders(route) {
           <label class="field"><span>Rider’s phone</span><input type="tel" name="phone" inputmode="tel" value="${d.rider?.phone || ''}" required></label></div>
         <label class="field"><span>Tracking link (optional)</span><input type="text" inputmode="url" name="link" maxlength="500" value="${d.rider?.link || ''}" placeholder="https://"></label>
         <button class="btn ${d.rider ? 'ghost' : 'primary'}" type="submit">Save rider</button></form>` : '';
+    const vehicleCard = role === 'admin' && needsRider && !cr?.booked ? h`<div class="card flat"><h3>Vehicle</h3><p style="margin:0 0 .6rem">${d.vehicle === 'car' ? '🚗 This order goes by car.' : '🛵 This order goes by scooter.'}</p><button class="btn ghost sm" type="button" id="vehicle">Change to ${d.vehicle === 'car' ? 'scooter' : 'car'}</button><p class="small muted" style="margin:.6rem 0 0">The customer’s delivery charge stays the same.</p></div>` : '';
     const riderCard = role !== 'admin' && d.rider ? h`<div class="card"><h3>Rider</h3><dl class="kv"><dt>Name</dt><dd>${d.rider.name}</dd><dt>Phone</dt><dd><a href="tel:${d.rider.phone}">${d.rider.phone}</a></dd></dl>${d.rider.link && o.status === 'out_for_delivery' ? h`<p style="margin:.8rem 0 0"><a class="btn sm" href="${d.rider.link}" target="_blank" rel="noopener noreferrer">Track the rider</a></p>` : ''}</div>`
       : role === 'bakery' && needsRider ? h`<div class="card flat"><h3>Rider</h3><p class="small muted" style="margin:0">We send a rider to you. Please have the cake ready by <b>${fmtDateTime(d.collect_at)}</b>. You don’t need to do anything else.</p></div>` : '';
     // Photo of the finished cake: the customer can ask for it, and the bakery can add it without being asked.
@@ -230,7 +257,7 @@ export function registerOrders(route) {
           ${q.design_note ? h`<p class="small"><b>Design note:</b> ${q.design_note}</p>` : ''}${r.design_notes ? h`<p class="small"><b>Requested:</b> ${r.design_notes}</p>` : ''}
           <table class="breakdown" style="margin-top:.8rem">${q.breakdown.map((l) => h`<tr><td>${l.label}</td><td>${money(l.amount)}</td></tr>`)}${role !== 'bakery' && o.delivery_charge ? h`<tr><td>Delivery</td><td>${money(o.delivery_charge)}</td></tr>` : ''}${role === 'bakery' && o.commission_amount ? h`<tr><td>Commission</td><td>−${money(o.commission_amount)}</td></tr>` : ''}<tr class="sum"><td>${role === 'bakery' ? 'You get' : 'Total'}</td><td>${money(role === 'bakery' ? d.payout?.amount : o.total)}</td></tr></table>
           <p class="small muted">${payText}</p></div>
-        ${riderCard}
+        ${vehicleCard}${riderCard}
         ${role !== 'bakery' && d.bakery.contact ? h`<div class="card"><h3>Contact ${d.bakery.name}</h3><dl class="kv"><dt>Phone</dt><dd><a href="tel:${d.bakery.contact.phone}">${d.bakery.contact.phone}</a></dd>${d.bakery.contact.address ? h`<dt>${o.fulfilment === 'pickup' ? 'Pickup from' : 'Bakery'}</dt><dd>${d.bakery.contact.address}</dd>` : ''}</dl></div>` : ''}
         ${d.customer ? h`<div class="card"><h3>Customer details</h3><dl class="kv"><dt>Name</dt><dd>${d.customer.name}</dd><dt>Phone</dt><dd><a href="tel:${d.customer.phone}">${d.customer.phone}</a></dd>${d.customer.address ? h`<dt>Deliver to</dt><dd>${d.customer.address}</dd>` : ''}</dl>${d.customer.note ? h`<p class="small"><b>Note:</b> ${d.customer.note}</p>` : ''}<p class="small muted">Use these details only for this order.</p></div>` : ''}
         ${role !== 'admin' && o.status !== 'pending_booking' ? h`<div class="card flat"><h3>Need help?</h3><div class="row">${canCancel ? h`<button class="btn ghost sm" id="cancel">Cancel order</button>` : ''}<button class="btn ghost sm" id="issue">Report a problem</button>${o.status !== 'cancelled' ? h`<button class="btn ghost sm" id="dispute">Open a dispute</button>` : ''}</div>
@@ -266,6 +293,7 @@ export function registerOrders(route) {
         try { await POST(`/api/admin/orders/${o.id}/courier`, { action: act }); toast(act === 'cancel' ? 'Rider cancelled.' : 'Booked. Finding a rider.'); } catch (er) { toast(er.message, 'error'); }
         reload();
       });
+      $('#vehicle', app)?.addEventListener('click', async () => { try { await POST(`/api/admin/orders/${o.id}/vehicle`, { vehicle: d.vehicle === 'car' ? 'scooter' : 'car' }); toast('Vehicle changed.'); } catch (er) { toast(er.message, 'error'); } reload(); });
       const rf = $('#rider', app);
       rf?.addEventListener('submit', (e) => { e.preventDefault(); submitting(rf, async () => { await POST(`/api/admin/orders/${o.id}/rider`, { name: val(rf, 'name'), phone: val(rf, 'phone'), link: val(rf, 'link') || null }); toast('Rider saved. The bakery has been told.'); reload(); }); });
       $('#received', app)?.addEventListener('click', async () => { try { await POST(`/api/orders/${o.id}/complete`); toast('Thanks for confirming!'); reload(); } catch (er) { toast(er.message, 'error'); } });

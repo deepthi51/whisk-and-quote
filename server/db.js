@@ -256,14 +256,19 @@ for (const b of all('SELECT id, categories FROM bakeries WHERE categories LIKE ?
 
 // Columns added after the first release. Each is skipped if the database already has it.
 for (const [table, name] of [
+  ['bakeries', 'pincode'], // where the rider collects: decides the delivery charge
   ['bakeries', 'upi_id'], // where the platform sends the bakery's money
   ['orders', 'rider_name'], ['orders', 'rider_phone'], ['orders', 'rider_link'],
   ['orders', 'rider_error'], ['orders', 'rider_try_at'], ['orders', 'rider_manual'], // problems with automatic booking
   ['orders', 'payout_amount'], ['orders', 'payout_ref'], ['orders', 'payout_at'],
+  ['orders', 'vehicle'], // scooter or car
+  ['orders', 'delivery_quote'], // the delivery company's price last shown to the customer (JSON)
   ['orders', 'photo_asked_at'], // the customer asked to see the finished cake
 ]) {
   if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${{ payout_amount: 'INTEGER', rider_manual: 'INTEGER NOT NULL DEFAULT 0' }[name] || 'TEXT'}`);
 }
+// The delivery charge used to be part of the quote. It is now added when the customer books.
+db.exec("UPDATE quotations SET delivery_charge = 0, total = cake_price WHERE status = 'submitted' AND delivery_charge > 0");
 // The platform arranges riders for every bakery, so all of them can take delivery orders.
 db.exec('UPDATE bakeries SET offers_delivery = 1 WHERE offers_delivery = 0');
 

@@ -110,7 +110,7 @@ test('baker gets a WhatsApp message when approved, and only once', async () => {
   ctx.cityId = cfg.cities[0].id; ctx.areaA = cfg.cities[0].areas[0].id; ctx.areaB = cfg.cities[0].areas[1].id;
   const payload = (n, over = {}) => ({
     name: `WA Bakery ${n}`, owner_name: `Owner ${n}`, email: `wa${n}@test.example`, phone: `98765 432${10 + n}`, password: 'Passw0rdTest',
-    type: 'home', city_id: ctx.cityId, address: `${n} Test Street`, serves_all_city: false, area_ids: [ctx.areaA],
+    type: 'home', city_id: ctx.cityId, address: `${n} Test Street`, pincode: '500072', serves_all_city: false, area_ids: [ctx.areaA],
     description: 'Test', categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, min_weight_kg: 0.5,
     min_order_amount: 0, price_from_per_kg: 800, lead_time_hours: 12, max_orders_per_day: 5, offers_delivery: true, offers_pickup: true,
     accept_terms: true, ...over,

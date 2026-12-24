@@ -1,13 +1,16 @@
 import { all, get, run, now, tx, setting } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
-import { badRequest, conflict, forbidden, notFound } from '../lib/app.js';
+import { badRequest, conflict, forbidden, notFound, rateLimit } from '../lib/app.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { acceptQuote, releaseHold, finalizeBooking, advanceOrder, completeOrder, cancelConfirmed, assertBakeryFree, bakeryShare } from '../orders.js';
 import { bakeryPublic, orderSummary, orderEvents, quoteView, requestForBakery, requestImages } from '../views.js';
+import { deliveryCharge, withPincode, PINCODE } from '../delivery.js';
 import { saveUpload, deleteFile } from '../files.js';
 import { notify, notifyAdmins, j } from '../util.js';
-import { checkAddress, tracking, collectWindow, courierForAdmin } from '../courier.js';
+import { courierConfigured, tracking, collectWindow, courierForAdmin } from '../courier.js';
 import { paymentsConfigured, startPayment, settlePayment, verifyGatewaySignature } from '../payments.js';
+
+const pincode = r.str('Pincode', { pattern: /^[1-9]\d{5}$/, patternMsg: 'Enter the 6-digit pincode.' });
 
 /** Loads an order and checks the signed-in user is a party to it (customer, bakery owner or admin). */
 function loadOrder(req) {
@@ -56,6 +59,7 @@ export function orderDetail(o, bakery, viewer) {
   // So the bakery knows when to have the cake ready.
   if (viewer !== 'customer' && o.fulfilment === 'delivery' && ['confirmed', 'preparing', 'ready'].includes(o.status)) out.collect_at = new Date(collectWindow(o).from).toISOString();
   if (viewer === 'admin') out.courier = courierForAdmin(o.id);
+  if (viewer === 'admin') out.vehicle = o.vehicle;
   if (viewer === 'admin') out.admin = { customer_id: o.customer_id, payment_ref: o.payment_ref };
   return out;
 }
@@ -97,6 +101,17 @@ export default function (app) {
     return { order_id: orderId };
   });
 
+  // The delivery charge for a pincode, shown before the customer confirms.
+  const chargeLimit = rateLimit({ windowMs: 60_000, max: 30, key: (req) => `charge ${req.user.id}` });
+  app.post('/api/orders/:id/delivery-charge', requireRole('customer'), async (req) => {
+    chargeLimit(req);
+    const { o, bakery } = loadOrder(req);
+    if (o.status !== 'pending_booking') throw conflict('This booking has already been completed or cancelled.');
+    const d = validate({ pincode, address: r.str('Delivery address', { required: false, max: 300, multiline: true }) }, await req.json());
+    if (courierConfigured() && (d.address || '').length < 10) throw badRequest('Please enter your full address first.');
+    return deliveryCharge(o, bakery, { ...d, contact_name: req.user.name, contact_phone: req.user.phone });
+  });
+
   // Step 2 of booking: the customer supplies contact + delivery details and chooses how to pay.
   app.post('/api/orders/:id/confirm', requireRole('customer'), async (req) => {
     const { o, bakery } = loadOrder(req);
@@ -110,6 +125,8 @@ export default function (app) {
       contact_name: r.str('Contact name', { min: 2, max: 80 }),
       contact_phone: r.phone('Contact phone'),
       delivery_address: r.str('Delivery address', { required: false, min: 10, max: 300, multiline: true }),
+      delivery_pincode: r.str('Pincode', { required: false, pattern: /^[1-9]\d{5}$/, patternMsg: 'Enter the 6-digit pincode.' }),
+      delivery_charge: r.int('Delivery charge', { min: 0, required: false }), // what the customer was shown
       customer_note: r.str('Note for the bakery', { required: false, max: 500, multiline: true }),
       payment_method: r.oneOf('Payment option', ['pay_later', 'online']),
     }, await req.json());
@@ -117,16 +134,23 @@ export default function (app) {
     if (d.fulfilment === 'delivery' && !q.offers_delivery) throw badRequest('This bakery quoted for pickup only.', { fulfilment: 'Choose pickup for this bakery.' });
     if (d.fulfilment === 'pickup' && !q.offers_pickup) throw badRequest('This bakery quoted for delivery only.', { fulfilment: 'Choose delivery for this bakery.' });
     if (d.fulfilment === 'delivery' && !d.delivery_address) throw badRequest('Please enter the delivery address.', { delivery_address: 'Please enter the delivery address.' });
+    if (d.fulfilment === 'delivery' && !d.delivery_pincode) throw badRequest('Please enter the delivery pincode.', { delivery_pincode: 'Please enter the delivery pincode.' });
+    if (d.fulfilment === 'delivery') {
+      // The rider goes to the address, so it must match the pincode the charge is for.
+      const typed = PINCODE.exec(d.delivery_address)?.[0];
+      if (typed && typed !== d.delivery_pincode) throw badRequest('The pincode in the address is different. Please correct one of them.', { delivery_pincode: 'This doesn’t match the pincode in your address.' });
+    }
     if (d.payment_method === 'online' && !paymentsConfigured()) throw badRequest('Online payment is not available right now. Choose pay at delivery/pickup.', { payment_method: 'Online payment is not available.' });
     if (d.payment_method === 'pay_later' && paymentsConfigured()) throw badRequest('Please pay online to confirm your booking.', { payment_method: 'Please pay online.' });
     if (d.payment_method === 'online') assertBakeryFree(o, bakery); // before taking any money
-    if (d.fulfilment === 'delivery') await checkAddress({ ...o, ...d });
+    const { charge: delivery, vehicle } = d.fulfilment === 'delivery' ? await deliveryCharge(o, bakery, { ...d, address: d.delivery_address, pincode: d.delivery_pincode }) : { charge: 0, vehicle: null };
+    if (d.delivery_charge != null && d.delivery_charge !== delivery) throw conflict(`The delivery charge is now ₹${delivery}. Please check the new total and confirm again.`);
+    if (d.fulfilment === 'delivery') d.delivery_address = withPincode(d.delivery_address, d.delivery_pincode);
     if (get('SELECT status FROM orders WHERE id = ?', o.id).status !== 'pending_booking') throw conflict('This booking has already been completed or cancelled.');
-    const delivery = d.fulfilment === 'delivery' ? q.delivery_charge : 0;
     run(`UPDATE orders SET fulfilment = ?, contact_name = ?, contact_phone = ?, delivery_address = ?, customer_note = ?,
-           delivery_charge = ?, total = ?, payment_method = ? WHERE id = ?`,
+           delivery_charge = ?, total = ?, payment_method = ?, vehicle = ?, rider_manual = ? WHERE id = ?`,
       d.fulfilment, d.contact_name, d.contact_phone, d.fulfilment === 'delivery' ? d.delivery_address : null, d.customer_note,
-      delivery, q.cake_price + delivery, d.payment_method, o.id);
+      delivery, q.cake_price + delivery, d.payment_method, vehicle, vehicle === 'car', o.id); // a person arranges cars
     if (d.payment_method === 'online') return { requires_payment: true };
     finalizeBooking(o.id);
     return { confirmed: true };

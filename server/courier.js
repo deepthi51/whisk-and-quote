@@ -62,15 +62,23 @@ function payload(order, ref) {
   };
 }
 
-/** Before the customer pays: can Borzo find this address? If Borzo can't answer, the booking goes ahead. */
-export async function checkAddress(order) {
-  if (!courierConfigured()) return;
-  try { await borzo('POST', '/calculate-order', payload(order, `check-${order.id}`), 6000); } catch (e) {
+/**
+ * What the delivery company charges for this order right now, in whole rupees, or null when it can't say (none connected,
+ * or no answer), and then our own distance rates apply. Refuses an address the company can't find.
+ * To use another company, answer the same question here.
+ */
+export async function livePrice(order) {
+  if (!courierConfigured()) return null;
+  try {
+    const amount = Number((await borzo('POST', '/calculate-order', payload(order, `check-${order.id}`), 6000)).order?.payment_amount);
+    return amount > 0 ? Math.ceil(amount) : null;
+  } catch (e) {
     if (e instanceof Refused && e.fields?.points?.[1]?.address) {
       const m = 'We couldn’t find this address. Please add the street, area and pincode.';
       throw badRequest(m, { delivery_address: m });
     }
-    console.error('[courier] address check:', e.message);
+    console.error('[courier] price:', e.message);
+    return null;
   }
 }
 

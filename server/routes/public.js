@@ -3,6 +3,7 @@ import path from 'node:path';
 import { all, get, UPLOAD_DIR, settingBool, settingNum } from '../db.js';
 import { notFound, forbidden, unauthorized } from '../lib/app.js';
 import { CATEGORIES, BAKED_ITEMS, FLAVORS, SHAPES, BRAND } from '../constants.js';
+import { courierConfigured } from '../courier.js';
 import { canViewFile } from '../files.js';
 import { bakeryPublic, areaNames } from '../views.js';
 import { bakeryStats, ratingBreakdown } from '../util.js';
@@ -21,7 +22,7 @@ export default function (app) {
       brand: BRAND, support_email: (process.env.SUPPORT_EMAIL || '').trim() || null,
       demo_mode: process.env.DEMO_MODE === 'true',
       payments_enabled: paymentsConfigured(),
-      email_check: emailCheckMode() !== 'off', otp_cooldown: Number(process.env.OTP_COOLDOWN_SECONDS ?? 60), otp_phone: phoneRequired(), otp_email: emailRequired(), otp_phone_mode: modeOf('phone'), otp_email_mode: modeOf('email'), can_reset: canSend('email') || canSend('phone'),
+      email_check: emailCheckMode() !== 'off', otp_cooldown: Number(process.env.OTP_COOLDOWN_SECONDS ?? 60), otp_phone: phoneRequired(), otp_email: emailRequired(), otp_phone_mode: modeOf('phone'), otp_email_mode: modeOf('email'), live_delivery: courierConfigured(), can_reset: canSend('email') || canSend('phone'),
       pilot_free: settingBool('pilot_free'),
       min_lead_hours: settingNum('min_lead_hours'),
       quote_window_hours: settingNum('quote_window_hours'),

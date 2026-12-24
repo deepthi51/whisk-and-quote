@@ -1,4 +1,4 @@
-import { all, get, run, now, tx, audit, settingNum } from '../db.js';
+import { all, get, run, now, tx, audit } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/app.js';
 import { requireBakery, requireApprovedBakery } from '../auth.js';
@@ -29,7 +29,7 @@ function bucketOf(rec, request, quote) {
 function privateProfile(b) {
   return {
     id: b.id, name: b.name, owner_name: b.owner_name, phone: b.phone, email: b.email, type: b.type, city_id: b.city_id,
-    address: b.address, serves_all_city: !!b.serves_all_city, area_ids: areaNames(b.id).map((a) => a.id),
+    address: b.address, pincode: b.pincode, serves_all_city: !!b.serves_all_city, area_ids: areaNames(b.id).map((a) => a.id),
     description: b.description, categories: j(b.categories), flavors: j(b.flavors),
     offers_egg: !!b.offers_egg, offers_eggless: !!b.offers_eggless, min_weight_kg: b.min_weight_kg,
     min_order_amount: b.min_order_amount, price_from_per_kg: b.price_from_per_kg, pricing_notes: b.pricing_notes,
@@ -63,12 +63,12 @@ export default function (app) {
       run(`UPDATE bakeries SET name=?, owner_name=?, phone=?, type=?, city_id=?, address=?, serves_all_city=?, description=?,
              categories=?, flavors=?, offers_egg=?, offers_eggless=?, min_weight_kg=?, min_order_amount=?, price_from_per_kg=?,
              pricing_notes=?, lead_time_hours=?, max_orders_per_day=?, offers_delivery=?, offers_pickup=?, delivery_notes=?,
-             hours=?, license_no=?, upi_id=? WHERE id = ?`,
+             hours=?, license_no=?, upi_id=?, pincode=? WHERE id = ?`,
         d.name, d.owner_name, d.phone, d.type, d.city_id, d.address, d.serves_all_city, d.description,
         JSON.stringify(d.categories), JSON.stringify(d.flavors), d.offers_egg, d.offers_eggless,
         d.min_weight_kg ?? 0.5, d.min_order_amount ?? 0, d.price_from_per_kg, d.pricing_notes,
         d.lead_time_hours ?? 24, d.max_orders_per_day ?? 5, d.offers_delivery, d.offers_pickup, d.delivery_notes,
-        JSON.stringify(d.hours), d.license_no, d.upi_id, req.bakery.id);
+        JSON.stringify(d.hours), d.license_no, d.upi_id, d.pincode, req.bakery.id);
       saveAreas(req.bakery.id, d.city_id, d.area_ids, d.serves_all_city);
       const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || ''); // a new number has not been verified yet
       run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.owner_name, d.phone, same ? 1 : 0, req.user.id);
@@ -213,7 +213,6 @@ export default function (app) {
     const first = Object.keys(f)[0];
     if (first) throw badRequest(f[first], f);
 
-    const delivery = settingNum('delivery_fee') || 0;
     // The customer can accept only while the baker still has the full preparation time left.
     const validUntil = new Date(Math.min(Date.now() + d.validity_hours * 3600_000, new Date(request.delivery_ts).getTime() - d.prep_hours * 3600_000)).toISOString();
     const existing = get('SELECT * FROM quotations WHERE request_id = ? AND bakery_id = ?', request.id, req.bakery.id);
@@ -225,7 +224,7 @@ export default function (app) {
         run(`UPDATE quotations SET status='submitted', feasibility=?, design_note=?, breakdown=?, cake_price=?, delivery_charge=?, total=?,
                confirmed_flavor=?, confirmed_weight_kg=?, confirmed_servings=?, prep_hours=?, offers_delivery=?, offers_pickup=?,
                notes=?, valid_until=?, updated_at=? WHERE id = ?`,
-          d.feasibility, d.design_note, JSON.stringify(d.breakdown), cakePrice, delivery, cakePrice + delivery,
+          d.feasibility, d.design_note, JSON.stringify(d.breakdown), cakePrice, 0, cakePrice,
           d.confirmed_flavor, d.confirmed_weight_kg, d.confirmed_servings, d.prep_hours, d.offers_delivery, d.offers_pickup,
           d.notes, validUntil, now(), existing.id);
         id = existing.id;
@@ -233,14 +232,14 @@ export default function (app) {
         id = run(`INSERT INTO quotations(request_id, bakery_id, status, feasibility, design_note, breakdown, cake_price, delivery_charge, total,
                     confirmed_flavor, confirmed_weight_kg, confirmed_servings, prep_hours, offers_delivery, offers_pickup, notes, valid_until,
                     is_demo, created_at, updated_at) VALUES (?,?, 'submitted', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          request.id, req.bakery.id, d.feasibility, d.design_note, JSON.stringify(d.breakdown), cakePrice, delivery, cakePrice + delivery,
+          request.id, req.bakery.id, d.feasibility, d.design_note, JSON.stringify(d.breakdown), cakePrice, 0, cakePrice,
           d.confirmed_flavor, d.confirmed_weight_kg, d.confirmed_servings, d.prep_hours, d.offers_delivery, d.offers_pickup,
           d.notes, validUntil, isDemo, now(), now()).id;
       }
       run("UPDATE request_recipients SET status = 'quoted' WHERE id = ?", rec.id);
     });
     notify(request.customer_id, 'new_quote', existing ? `${req.bakery.name} updated their quotation` : `New quotation from ${req.bakery.name}`,
-      `Total ₹${(cakePrice + delivery).toLocaleString('en-IN')}`, `#/requests/${request.id}`);
+      `₹${cakePrice.toLocaleString('en-IN')}`, `#/requests/${request.id}`);
     return { id };
   });
 

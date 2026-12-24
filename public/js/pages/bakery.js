@@ -28,6 +28,7 @@ function profileFields(b = {}) {
         <label class="field"><span>City</span><select name="city_id" required>${options(cfg.cities.map((c) => [c.id, c.name]), cityId)}</select></label>
         <label class="field"><span>Your address</span><textarea name="address" maxlength="300" style="min-height:76px" required>${b.address || ''}</textarea><small class="hint">Home addresses are never shown publicly. Shop addresses are.</small></label>
       </div>
+      <label class="field" style="max-width:14rem"><span>Pincode</span><input type="text" name="pincode" value="${b.pincode || ''}" inputmode="numeric" maxlength="6" placeholder="e.g. 500072" autocomplete="postal-code" required><small class="hint">Used to work out the delivery charge.</small></label>
       <label class="checkline" data-field="serves_all_city"><input type="checkbox" name="serves_all_city" ${b.serves_all_city ? 'checked' : ''}><span>I can serve the whole city</span></label>
       <div class="field" id="area-box" data-field="area_ids"><span>Areas you take orders from</span><input type="search" class="chip-search" placeholder="Search areas, e.g. Kondapur" aria-label="Search areas" data-chip-filter="#area-box .chips-holder"><small class="hint" style="margin:-.2rem 0 .5rem">If no bakery in a customer’s area can take an order, we may ask you too. You can always decline.</small><div class="chips-holder area-chips">${areaChips(cityId, b.area_ids || [])}</div></div>
     </div>
@@ -66,7 +67,7 @@ function profileFields(b = {}) {
 function readProfile(f) {
   return {
     name: val(f, 'name'), owner_name: val(f, 'owner_name'), phone: val(f, 'phone'), type: val(f, 'type') || 'shop',
-    city_id: num(f, 'city_id'), address: val(f, 'address'), serves_all_city: checked(f, 'serves_all_city'),
+    city_id: num(f, 'city_id'), address: val(f, 'address'), pincode: val(f, 'pincode'), serves_all_city: checked(f, 'serves_all_city'),
     area_ids: multi(f, 'area_ids').map(Number), description: val(f, 'description') || null,
     categories: multi(f, 'categories'), flavors: [...multi(f, 'flavors'), ...csvList(val(f, 'other_flavors'))],
     offers_egg: checked(f, 'offers_egg'), offers_eggless: checked(f, 'offers_eggless'),
@@ -139,7 +140,7 @@ export function registerBakery(route) {
     const me = await GET('/api/bakery/me');
     state.bakery = { ...(state.bakery || {}), id: me.id, name: me.name, status: me.status, status_reason: me.status_reason };
     const head = (extra = '') => h`<div class="page-head"><div><h1>${me.name}</h1><div class="status-line">${statusBadge(me.status === 'approved' ? 'confirmed' : me.status === 'pending' ? 'pending_booking' : 'cancelled', me.status === 'approved' ? 'Verified' : me.status === 'pending' ? 'Awaiting verification' : me.status)}${demoBadge(me.is_demo)}${me.status === 'approved' && !me.accepting_requests ? h`<span class="badge warn">Paused: not receiving requests</span>` : ''}</div></div>${extra}</div>
-      ${statusNote(me)}${tabs(TABS.map(([k, l, c]) => [`#/bakery/dashboard?tab=${k}`, l, c]), `#/bakery/dashboard?tab=${tab}`)}`;
+      ${statusNote(me)}${me.pincode ? '' : h`<p class="note-box" style="margin-bottom:1rem">Please add your pincode in <a href="#/bakery/dashboard?tab=profile">Profile &amp; photos</a>, so customers get the right delivery charge.</p>`}${tabs(TABS.map(([k, l, c]) => [`#/bakery/dashboard?tab=${k}`, l, c]), `#/bakery/dashboard?tab=${tab}`)}`;
 
     if (tab === 'requests') {
       const [list, missed] = await Promise.all([GET('/api/bakery/requests'), GET('/api/bakery/missed')]);
@@ -291,7 +292,7 @@ export function registerBakery(route) {
       </div>
       <div>${open ? h`<form id="qf" class="card" novalidate><h2>${q ? 'Update your price' : 'Send your price'}</h2>
         <p class="form-alert" hidden role="alert"></p>
-        <label class="field price-main" data-field="breakdown"><span>Your price for ${[sizeText(r), typeName(r.cake_type).toLowerCase()].filter(Boolean).join(', ')} (₹)</span><input type="number" id="price" min="1" step="1" inputmode="numeric" placeholder="e.g. 1200" value="${main.amount}" required><small class="hint">Only for the ${isItem(r.cake_type) ? 'order' : 'cake'}. We add the delivery charge and send the rider.</small></label>
+        <label class="field price-main" data-field="breakdown"><span>Your price for ${[sizeText(r), typeName(r.cake_type).toLowerCase()].filter(Boolean).join(', ')} (₹)</span><input type="number" id="price" min="1" step="1" inputmode="numeric" placeholder="e.g. 1200" value="${main.amount}" required><small class="hint">Only for the ${isItem(r.cake_type) ? 'order' : 'cake'}. We send the rider, and the customer pays for delivery separately.</small></label>
         ${anyFlavor ? flavorField : ''}
         <p class="small muted" id="promise"></p>
         <details class="quote-more" ${changed ? 'open' : ''}><summary>Change something or add a note (optional)</summary><div>
