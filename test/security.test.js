@@ -18,9 +18,9 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wq-sec-'));
 const GPS_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/4QCqRXhpZgAATU0AKgAAAAgAAwEPAAIAAAAKAAAAMgESAAMAAAABAAYAAIglAAQAAAABAAAAPAAAAABTZWNyZXRDYW0AAAQAAQACAAAAAk4AAAAAAgAFAAAAAwAAAHIAAwACAAAAAkUAAAAABAAFAAAAAwAAAIoAAAAAAAAAEQAAAAEAAAAdAAAAAQAAACkAAAABAAAATgAAAAEAAAAXAAAAAQAAADoAAAAB//4ADmhvbWUgYWRkcmVzc//bAEMAGxIUFxQRGxcWFx4cGyAoQisoJSUoUTo9MEJgVWVkX1VdW2p4mYFqcZBzW12FtYaQnqOrratngLzJuqbHmairpP/bAEMBHB4eKCMoTisrTqRuXW6kpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpP/AABEIAAQACAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AKVFFFZnsH//2U1PVElPTi1WSURFTw==', 'base64');
 let proc;
 
-async function start(password) {
+async function start(password, email = 'admin@test.example') {
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_EMAIL: 'admin@test.example', ADMIN_PASSWORD: password, DEMO_MODE: 'false', OTP_REQUIRED: 'false', EMAIL_VERIFY: 'off', TRUST_PROXY: 'true' } });
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_EMAIL: email, ADMIN_PASSWORD: password, DEMO_MODE: 'false', OTP_REQUIRED: 'false', EMAIL_VERIFY: 'off', TRUST_PROXY: 'true' } });
   await new Promise((resolve, reject) => { proc.stdout.on('data', (d) => String(d).includes('listening') && resolve()); proc.on('exit', (c) => reject(new Error(`server exited ${c}`))); });
 }
 const stop = () => new Promise((r) => { proc.removeAllListeners('exit'); proc.on('exit', r); proc.kill(); });
@@ -59,6 +59,16 @@ test('a changed admin password survives a restart; changing ADMIN_PASSWORD reset
   await stop(); await start('ResetPass789');
   assert.equal((await login('MyOwnPass456')).status, 401);
   assert.equal((await login('ResetPass789')).status, 200);
+});
+
+test('changing ADMIN_EMAIL moves the admin login and keeps the password; an address in use is refused without a crash', async () => {
+  await stop(); await start('ResetPass789', ' New-Admin@test.example ');
+  assert.equal((await login('ResetPass789', '', 'new-admin@test.example')).status, 200);
+  assert.equal((await login('ResetPass789')).status, 401);
+  assert.equal((await call('POST', '/api/auth/register', { name: 'Asha', email: 'taken@test.example', phone: '9876500001', password: 'CakeLover1', accept_terms: true })).status, 200);
+  await stop(); await start('ResetPass789', 'taken@test.example');
+  assert.equal((await login('ResetPass789', '', 'new-admin@test.example')).status, 200);
+  await stop(); await start('ResetPass789');
 });
 
 test('guesses at one account are limited across addresses, without locking out its owner', async () => {

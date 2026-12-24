@@ -63,8 +63,10 @@ async function ensureAdmin() {
   const existing = get("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
   if (existing) {
     if (process.env.ADMIN_PASSWORD) {
-      const mail = (process.env.ADMIN_EMAIL || '').toLowerCase();
-      if (mail) run('UPDATE users SET email = ? WHERE id = ?', mail, existing.id);
+      const mail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+      // Someone may already have signed up as a customer or bakery with the new address. Keep the old one, don't crash.
+      if (mail && get('SELECT 1 FROM users WHERE email = ? AND id != ?', mail, existing.id)) console.error(`  WARNING: ADMIN_EMAIL was not changed: ${mail} already belongs to another account on this site.`);
+      else if (mail) run('UPDATE users SET email = ? WHERE id = ?', mail, existing.id);
       const applied = setting(APPLIED);
       if (applied && await verifyPassword(process.env.ADMIN_PASSWORD, applied)) return;
       const hash = await hashPassword(process.env.ADMIN_PASSWORD);
@@ -75,7 +77,7 @@ async function ensureAdmin() {
     }
     return;
   }
-  const email = (process.env.ADMIN_EMAIL || 'admin@whiskandquote.local').toLowerCase();
+  const email = (process.env.ADMIN_EMAIL || 'admin@whiskandquote.local').trim().toLowerCase();
   const generated = !process.env.ADMIN_PASSWORD;
   const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url') + '7a';
   const hash = await hashPassword(password);

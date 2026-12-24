@@ -7,6 +7,7 @@ import { saveUpload, deleteFile } from '../files.js';
 import { j, notify, addHours } from '../util.js';
 import { requestForBakery, quoteView, areaNames } from '../views.js';
 import { isBakedItem } from '../constants.js';
+import { keyFor } from '../otp.js';
 
 function recipientFor(req) {
   const rec = get('SELECT * FROM request_recipients WHERE request_id = ? AND bakery_id = ?', req.params.id, req.bakery.id);
@@ -68,7 +69,8 @@ export default function (app) {
         d.lead_time_hours ?? 24, d.max_orders_per_day ?? 5, d.offers_delivery, d.offers_pickup, d.delivery_notes,
         JSON.stringify(d.hours), d.license_no, d.upi_id, req.bakery.id);
       saveAreas(req.bakery.id, d.city_id, d.area_ids, d.serves_all_city);
-      run('UPDATE users SET name = ?, phone = ? WHERE id = ?', d.owner_name, d.phone, req.user.id);
+      const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || ''); // a new number has not been verified yet
+      run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.owner_name, d.phone, same ? 1 : 0, req.user.id);
     });
     return privateProfile(get('SELECT * FROM bakeries WHERE id = ?', req.bakery.id));
   });
@@ -144,7 +146,7 @@ export default function (app) {
       return {
         ...requestForBakery(row), images: requestForBakery(row).images.slice(0, 1), received_at: row.received_at,
         recipient_status: row.recipient_status, bucket: bucketOf(rec, row, quote),
-        my_quote: quote ? { id: quote.id, status: quote.status, total: quote.total, valid_until: quote.valid_until } : null,
+        my_quote: quote ? { id: quote.id, status: quote.status, cake_price: quote.cake_price, valid_until: quote.valid_until } : null,
       };
     });
   });
@@ -251,7 +253,7 @@ export default function (app) {
     const id = req.bakery.id;
     const funnel = get(
       `SELECT COUNT(*) AS received, SUM(status = 'quoted') AS quoted, SUM(status = 'declined') AS declined FROM request_recipients WHERE bakery_id = ?`, id);
-    const won = get("SELECT COUNT(*) AS n FROM orders WHERE bakery_id = ? AND confirmed_at IS NOT NULL", id).n;
+    const won = get("SELECT COUNT(DISTINCT request_id) AS n FROM orders WHERE bakery_id = ? AND confirmed_at IS NOT NULL", id).n;
     const money = get(
       `SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN cake_price END), 0) AS earned,
               COALESCE(SUM(CASE WHEN status = 'completed' THEN commission_amount END), 0) AS commission,

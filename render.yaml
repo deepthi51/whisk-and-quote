@@ -17,6 +17,8 @@ services:
       - { key: TRUST_PROXY, value: "true" }
       - { key: ADMIN_EMAIL, sync: false }
       - { key: ADMIN_PASSWORD, sync: false }
+      # Contact email shown at the bottom of every page:
+      - { key: SUPPORT_EMAIL, sync: false }
       - { key: OTP_SECRET, generateValue: true }
       # Email codes (e.g. Gmail app password, Brevo, Zoho):
       - { key: SMTP_HOST, sync: false }

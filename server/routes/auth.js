@@ -4,7 +4,7 @@ import { badRequest, conflict, rateLimit, HttpError } from '../lib/app.js';
 import { hashPassword, verifyPassword, fakeVerify, startSession, endSession, endAllSessions, requireAuth, isKnownDevice } from '../auth.js';
 import { bakeryProfileSchema, checkBakeryProfile } from '../schemas.js';
 import { notifyAdmins } from '../util.js';
-import { sendOtp, checkOtp, verifyChannel } from '../otp.js';
+import { sendOtp, checkOtp, verifyChannel, canSend, sendResetCode, checkResetCode, keyFor } from '../otp.js';
 import { checkEmail } from '../emailcheck.js';
 
 async function requireGoodEmail(email) {
@@ -137,6 +137,33 @@ export default function (app) {
     return meView(user);
   });
 
+  // Forgotten password: a code goes to the account's email (or its verified phone if only text messages are set up).
+  app.post('/api/auth/forgot', async (req) => {
+    otpLimit(req);
+    const { email } = validate({ email: r.email() }, await req.json());
+    if (!canSend('email') && !canSend('phone')) throw badRequest('We can’t send codes right now. Please contact us to reset your password.');
+    const via = canSend('email') ? 'email' : 'phone';
+    const user = get("SELECT * FROM users WHERE email = ? AND status = 'active'", email);
+    // The same answer whether or not the account exists.
+    const sent = user && (via === 'email' || user.phone_verified) ? await sendResetCode(via, via === 'email' ? user.email : user.phone, user.email, req.ip) : null;
+    return { sent: true, via, dev_code: sent?.dev_code };
+  });
+
+  app.post('/api/auth/reset', async (req, res) => {
+    otpLimit(req);
+    const body = await req.json();
+    const d = validate({ email: r.email(), password: r.password('New password') }, body);
+    checkResetCode(d.email, body.otp);
+    const user = get("SELECT * FROM users WHERE email = ? AND status = 'active'", d.email);
+    if (!user) throw badRequest('That code is not correct.', { otp: 'That code is not correct.' });
+    run('UPDATE users SET password_hash = ? WHERE id = ?', await hashPassword(d.password), user.id);
+    endAllSessions(user.id);
+    accountLimit.reset(d.email);
+    startSession(req, res, user.id);
+    audit(user.id, 'account.password_reset', 'user', user.id);
+    return meView(user);
+  });
+
   app.post('/api/auth/logout', (req, res) => { endSession(req, res); return { ok: true }; });
 
   app.get('/api/auth/me', (req) => meView(req.user));
@@ -153,7 +180,9 @@ export default function (app) {
 
   app.post('/api/auth/profile', requireAuth, async (req) => {
     const d = validate({ name: r.str('Name', { min: 2, max: 80 }), phone: r.phone() }, await req.json());
-    run('UPDATE users SET name = ?, phone = ? WHERE id = ?', d.name, d.phone, req.user.id);
+    // A new number has not been verified yet.
+    const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || '');
+    run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.name, d.phone, same ? 1 : 0, req.user.id);
     return meView(get('SELECT * FROM users WHERE id = ?', req.user.id));
   });
 }

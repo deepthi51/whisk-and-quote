@@ -1,5 +1,5 @@
 // Booking & checkout, order tracking, reviews and ratings, issue reporting.
-import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
+import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, typeName, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
 import { chips, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -203,7 +203,7 @@ export function registerOrders(route) {
     const back = role === 'bakery' ? h`<a href="#/bakery/dashboard?tab=orders">← Orders</a>` : role === 'admin' ? h`<a href="#/admin/orders">← All orders</a>` : h`<a href="#/dashboard">← My cakes</a>`;
     return { html: h`<section class="page">
       <p>${back}</p>
-      <div class="page-head"><div><h1>${role === 'bakery' ? `${r.cake_type} · ${q.confirmed_flavor}` : d.bakery.name}</h1><div class="status-line">${statusBadge(o.status)}${demoBadge(o.is_demo)}<span class="meta">Order #${o.id} · ${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${FUL[o.fulfilment] || ''}</span></div></div>
+      <div class="page-head"><div><h1>${role === 'bakery' ? `${typeName(r.cake_type)} · ${q.confirmed_flavor}` : d.bakery.name}</h1><div class="status-line">${statusBadge(o.status)}${demoBadge(o.is_demo)}<span class="meta">Order #${o.id} · ${fmtDate(o.delivery_date)} at ${fmtTime(o.delivery_time)} · ${FUL[o.fulfilment] || ''}</span></div></div>
         <div class="row">${canAdvance ? h`<button class="btn primary" id="advance">${NEXT_LABEL(o)}</button>` : ''}${role === 'customer' && ['out_for_delivery', 'delivered'].includes(o.status) ? h`<button class="btn primary" id="received">I received my cake</button>` : ''}</div></div>
       ${role === 'customer' && o.status === 'delivered' ? h`<div class="note-box" style="margin-bottom:1rem">Your cake was marked ${o.fulfilment === 'pickup' ? 'handed over' : 'delivered'}. Please confirm you have it. If you don’t, it’s completed automatically after a day.</div>` : ''}
       <div class="two-col"><div class="stack">

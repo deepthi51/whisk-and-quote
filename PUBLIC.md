@@ -32,5 +32,6 @@ confirm the mailbox itself exists. Choosing "Email me a code" at sign-up additio
 ## Which provider to set up first
 
 - **Email codes: Resend.** Create an account, add and verify your domain, create an API key, then set `RESEND_API_KEY` and `EMAIL_FROM`. (SendGrid works the same way with `SENDGRID_API_KEY`.) Without a verified domain, these services only deliver to your own address.
+- SMTP (including Gmail) does **not** work on Render's free plan, which blocks outgoing mail ports. Resend and SendGrid work on every plan.
 - **Phone codes in India: MSG91 or Fast2SMS.** MSG91 needs a DLT-registered template. Twilio works worldwide.
 - Codes expire after 5 minutes, one phone/email can request 3 codes per hour, and "Resend code" unlocks after 60 seconds.

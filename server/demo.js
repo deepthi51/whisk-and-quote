@@ -91,6 +91,8 @@ export async function seedDemoData() {
                        cake_price, delivery_charge, total, payment_method, is_demo, created_at, confirmed_at, delivered_at, completed_at)
                      VALUES (?,?,?,?,'completed','delivery','Demo Customer',?,'17:00',1200,100,1300,'pay_later',1,?,?,?,?)`,
         rq, q, customer, b.id, date, past.toISOString(), past.toISOString(), past.toISOString(), past.toISOString()).id;
+      run("INSERT INTO request_recipients(request_id, bakery_id, status, score, created_at) VALUES (?,?,'quoted',50,?)", rq, b.id, past.toISOString());
+      for (const s of ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'completed']) run("INSERT INTO order_events(order_id, status, actor_role, created_at) VALUES (?,?,'system',?)", o, s, past.toISOString());
       run(`INSERT INTO reviews(order_id, bakery_id, customer_id, rating, design_rating, punctuality_rating, title, body, is_demo, created_at)
            VALUES (?,?,?,?,?,?,?,?,1,?)`, o, b.id, customer, rating, rating, 5, title, body, past.toISOString());
     });

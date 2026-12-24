@@ -18,6 +18,8 @@ async function boot() {
   const brand = state.config.brand;
   $('#brand-name').textContent = brand;
   $('#foot-brand').textContent = brand;
+  const mail = $('#foot-mail');
+  if (state.config.support_email) { mail.hidden = false; mail.href = `mailto:${state.config.support_email}`; mail.textContent = state.config.support_email; }
   $('#demo-banner').hidden = !state.config.demo_mode;
   $('#pilot-note').textContent = state.config.pilot_free
     ? 'Free pilot: bakeries register and quote at no cost, and are never charged for requests that don’t match them.' : '';

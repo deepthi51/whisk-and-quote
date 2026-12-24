@@ -8,6 +8,8 @@ const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const BK_STATUS = { pending: ['pending_booking', 'Pending'], approved: ['confirmed', 'Approved'], rejected: ['cancelled', 'Rejected'], suspended: ['cancelled', 'Suspended'] };
 const bkBadge = (s) => statusBadge(BK_STATUS[s]?.[0] || s, BK_STATUS[s]?.[1] || s);
 const bars = (series, cls) => { const max = Math.max(1, ...series.map((x) => x.n)); return h`<div class="bars ${cls}" role="img" aria-label="Last 14 days: ${series.map((x) => x.n).join(', ')}">${series.map((x) => h`<i style="height:${Math.max(3, (x.n / max) * 100)}%" title="${fmtDate(x.day)}: ${x.n}"></i>`)}</div><div class="bar-label"><span>${fmtDate(series[0].day).replace(/^\w+, /, '')}</span><span>Today</span></div>`; };
+/** On a phone the details open below the list, so scroll to them. */
+const reveal = (el) => { if (el.getBoundingClientRect().top > window.innerHeight * 0.6) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 const isOn = (v) => v === true || v === 'true' || v === 1 || v === '1';
 
 const shell = (section, body) => h`<section class="page">
@@ -18,12 +20,12 @@ const load = {
   async '' () {
     const o = await GET('/api/admin/overview');
     const attention = [
-      o.bakeries.pending && h`<a class="note-box" href="#/admin/bakeries?status=pending" style="text-decoration:none"><b>${o.bakeries.pending}</b> bakery registration${o.bakeries.pending === 1 ? '' : 's'} awaiting verification</a>`,
-      o.riders_needed && h`<a class="note-box" href="#/admin/deliveries" style="text-decoration:none"><b>${o.riders_needed}</b> order${o.riders_needed === 1 ? ' needs' : 's need'} a rider</a>`,
-      o.refunds_due && h`<a class="note-box" href="#/admin/payments" style="text-decoration:none"><b>${o.refunds_due}</b> refund${o.refunds_due === 1 ? '' : 's'} to send</a>`,
-      o.payouts_due && h`<a class="note-box" href="#/admin/payments" style="text-decoration:none"><b>${o.payouts_due}</b> bakery payment${o.payouts_due === 1 ? '' : 's'} to send</a>`,
-      o.open_reports && h`<a class="note-box" href="#/admin/disputes" style="text-decoration:none"><b>${o.open_reports}</b> open report${o.open_reports === 1 ? '' : 's'} or dispute${o.open_reports === 1 ? '' : 's'}</a>`,
-      o.requests.unmatched && h`<a class="note-box info" href="#/admin/requests" style="text-decoration:none"><b>${o.requests.unmatched}</b> request${o.requests.unmatched === 1 ? ' has' : 's have'} no matching bakery. These are gaps to recruit for.</a>`,
+      o.bakeries.pending && h`<a class="note-box" href="#/admin/bakeries?status=pending" style="display:block;text-decoration:none"><b>${o.bakeries.pending}</b> bakery registration${o.bakeries.pending === 1 ? '' : 's'} awaiting verification</a>`,
+      o.riders_needed && h`<a class="note-box" href="#/admin/deliveries" style="display:block;text-decoration:none"><b>${o.riders_needed}</b> order${o.riders_needed === 1 ? ' needs' : 's need'} a rider</a>`,
+      o.refunds_due && h`<a class="note-box" href="#/admin/payments" style="display:block;text-decoration:none"><b>${o.refunds_due}</b> refund${o.refunds_due === 1 ? '' : 's'} to send</a>`,
+      o.payouts_due && h`<a class="note-box" href="#/admin/payments" style="display:block;text-decoration:none"><b>${o.payouts_due}</b> bakery payment${o.payouts_due === 1 ? '' : 's'} to send</a>`,
+      o.open_reports && h`<a class="note-box" href="#/admin/disputes" style="display:block;text-decoration:none"><b>${o.open_reports}</b> open report${o.open_reports === 1 ? '' : 's'} or dispute${o.open_reports === 1 ? '' : 's'}</a>`,
+      o.requests.unmatched && h`<a class="note-box info" href="#/admin/requests" style="display:block;text-decoration:none"><b>${o.requests.unmatched}</b> request${o.requests.unmatched === 1 ? ' has' : 's have'} no matching bakery. These are gaps to recruit for.</a>`,
     ].filter(Boolean);
     return { html: shell('', h`
       ${attention.length ? h`<div class="stack" style="margin-bottom:1rem">${attention}</div>` : ''}
@@ -56,7 +58,7 @@ const load = {
           <h3 style="margin-top:1rem">Documents</h3>${b.documents.length ? h`<ul>${b.documents.map((d) => h`<li><a href="${imgUrl(d.file_id)}" target="_blank" rel="noopener">${d.label}</a></li>`)}</ul>` : h`<p class="muted small">None uploaded.</p>`}
           <h3>Portfolio</h3>${b.images.length ? h`<div class="gallery">${b.images.map((i) => h`<img src="${imgUrl(i.file_id)}" alt="${i.caption || 'Portfolio photo'}" data-zoom loading="lazy">`)}</div>` : h`<p class="muted small">No photos.</p>`}
           <div class="row" style="margin-top:1rem">${b.status === 'pending' || b.status === 'rejected' ? h`<button class="btn primary sm" data-act="approve">Approve</button>` : ''}${b.status === 'pending' ? h`<button class="btn danger sm" data-act="reject">Reject</button>` : ''}${b.status === 'approved' ? h`<button class="btn danger sm" data-act="suspend">Suspend</button><button class="btn ghost sm" data-act="promote">Promote…</button>` : ''}${b.status === 'suspended' ? h`<button class="btn primary sm" data-act="reinstate">Reinstate</button>` : ''}</div>`.s;
-        $('#detail', app).dataset.id = id; $('#detail', app).dataset.status = b.status;
+        $('#detail', app).dataset.id = id; $('#detail', app).dataset.status = b.status; reveal($('#detail', app));
       };
       app.addEventListener('click', async (e) => {
         const o = e.target.closest('[data-open]'); if (o) return open(o.dataset.open);
@@ -90,7 +92,7 @@ const load = {
           const d = await GET(`/api/admin/requests/${o.dataset.open}`); const r = d.request;
           $('#detail', app).innerHTML = h`<h2>${r.cake_type} · ${r.flavor}</h2><p class="meta">${r.area} · ${fmtDate(r.delivery_date)} · requested by ${r.customer_name}</p>${r.images.length ? imgs(r.images, 'refs') : ''}${r.design_notes ? h`<p class="small">${r.design_notes}</p>` : ''}
             <h3 style="margin-top:1rem">Sent to ${d.recipients.length} bakeries</h3>${d.recipients.length ? h`<ul class="small">${d.recipients.map((x) => h`<li>${x.name}: ${x.status}${x.decline_reason ? ` (${x.decline_reason})` : ''}</li>`)}</ul>` : h`<p class="muted small">No bakery matched this request.</p>`}
-            <h3>Quotations</h3>${d.quotes.length ? h`<table class="data"><tbody>${d.quotes.map((q) => h`<tr><td>${q.bakery_name}</td><td>${money(q.total)}</td><td>${statusBadge(q.status === 'submitted' ? 'open' : q.status, q.status.replace('_', ' '))}</td></tr>`)}</tbody></table>` : h`<p class="muted small">None yet.</p>`}`.s;
+            <h3>Quotations</h3>${d.quotes.length ? h`<table class="data"><tbody>${d.quotes.map((q) => h`<tr><td>${q.bakery_name}</td><td>${money(q.total)}</td><td>${statusBadge(q.status === 'submitted' ? 'open' : q.status, q.status.replace('_', ' '))}</td></tr>`)}</tbody></table>` : h`<p class="muted small">None yet.</p>`}`.s; reveal($('#detail', app));
         } catch (er) { toast(er.message, 'error'); }
       });
     } };
@@ -215,11 +217,17 @@ const load = {
     const cities = await GET('/api/admin/cities');
     return { html: shell('cities', h`<p class="muted">Each city has its own areas. Requests are matched to bakeries by area, so adding a city and its areas is all it takes to expand.</p>
       <div class="grid g2">${cities.map((c) => h`<div class="card"><div class="row between"><h2 style="margin:0">${c.name}${c.state ? h`<small class="meta" style="font-family:var(--f-body)">, ${c.state}</small>` : ''}</h2><button class="btn ghost sm" data-city="${c.id}" data-to="${c.active ? 0 : 1}">${c.active ? 'Active (turn off)' : 'Off (turn on)'}</button></div>
-        <div class="pill-list" style="margin:.8rem 0">${c.areas.length ? c.areas.map((a) => h`<span class="badge" ${a.active ? '' : 'style="opacity:.5;text-decoration:line-through"'}>${a.name} <button type="button" class="link" data-area="${a.id}" data-to="${a.active ? 0 : 1}" aria-label="${a.active ? 'Turn off' : 'Turn on'} ${a.name}" style="text-decoration:none">${a.active ? '×' : '+'}</button></span>`) : h`<span class="muted small">No areas yet.</span>`}</div>
+        ${c.areas.length > 20 ? h`<input type="search" class="chip-search" placeholder="Search ${c.areas.length} areas" aria-label="Search areas in ${c.name}" data-area-search="${c.id}" style="margin-top:.8rem">` : ''}
+        <div class="pill-list area-pills" id="areas-${c.id}" style="margin:.8rem 0">${c.areas.length ? c.areas.map((a) => h`<span class="badge" ${a.active ? '' : 'style="opacity:.5;text-decoration:line-through"'}>${a.name} <button type="button" class="link" data-area="${a.id}" data-to="${a.active ? 0 : 1}" aria-label="${a.active ? 'Turn off' : 'Turn on'} ${a.name}" style="text-decoration:none">${a.active ? '×' : '+'}</button></span>`) : h`<span class="muted small">No areas yet.</span>`}</div>
         <form class="aa" data-city="${c.id}"><label class="field"><span>Add areas</span><input type="text" name="names" placeholder="Separate with commas" required></label><button class="btn dark sm" type="submit">Add areas</button></form></div>`)}
         <form id="nc" class="card"><h2>Open a new city</h2><div class="two"><label class="field"><span>City</span><input type="text" name="name" maxlength="60" required></label><label class="field"><span>State (optional)</span><input type="text" name="state" maxlength="60"></label></div><button class="btn primary" type="submit">Add city</button></form></div>`),
     setup: (app) => {
       const again = () => render();
+      app.addEventListener('input', (e) => {
+        const id = e.target.dataset.areaSearch; if (!id) return;
+        const t = e.target.value.trim().toLowerCase();
+        $$('.badge', $(`#areas-${id}`, app)).forEach((b) => { b.hidden = !b.textContent.toLowerCase().includes(t); });
+      });
       app.addEventListener('click', async (e) => {
         const c = e.target.closest('button[data-city]'); const a = e.target.closest('button[data-area]');
         try {

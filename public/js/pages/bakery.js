@@ -1,5 +1,5 @@
 // Bakery side: registration, dashboard (requests, orders, earnings, profile, availability) and quoting.
-import { ApiError, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, isItem, STATUS_LABEL } from '../core.js';
+import { ApiError, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, isItem, typeName, STATUS_LABEL } from '../core.js';
 import { bindEmailCheck, otpHtml, bindOtp, otpValues, chips, options, tabs, uploaderHtml, initUploader, hoursHtml, readHours, areaChips, bindCityAreas, csvList, statusNote, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -32,7 +32,7 @@ function profileFields(b = {}) {
       <div class="field" id="area-box" data-field="area_ids"><span>Areas you take orders from</span><input type="search" class="chip-search" placeholder="Search areas, e.g. Kondapur" aria-label="Search areas" data-chip-filter="#area-box .chips-holder"><div class="chips-holder area-chips">${areaChips(cityId, b.area_ids || [])}</div></div>
     </div>
     <div class="form-sec"><h2>What you make</h2>
-      <fieldset class="field" data-field="categories"><legend>What you make <small class="hint" style="display:inline">cakes and other bakes</small></legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
+      <fieldset class="field" data-field="categories"><legend>Cakes and other bakes</legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
       <fieldset class="field" data-field="flavors"><legend>Flavours</legend>${chips('flavors', cfg.flavors, knownFlavors)}
         <input type="text" name="other_flavors" value="${otherFlavors}" placeholder="Other flavours, separated by commas" style="margin-top:.5rem" aria-label="Other flavours"></fieldset>
       <fieldset class="field" data-field="offers_egg"><legend>Egg options</legend>
@@ -130,7 +130,7 @@ export function registerBakery(route) {
         ['booked', 'Booked', 'The customer chose you.'], ['closed', 'Closed', 'No longer open for quotes.'], ['declined', 'Declined', 'You passed on these.'],
       ];
       const row = (r) => h`<a class="card req" href="#/bakery/requests/${r.id}">${r.images[0] ? h`<img src="${imgUrl(r.images[0])}" alt="" loading="lazy">` : h`<div class="ph"></div>`}
-        <div><div class="row between"><h3>${r.cake_type} · ${r.flavor}</h3>${r.my_quote ? h`<b>${money(r.my_quote.cake_price)}</b>` : ''}</div>
+        <div><div class="row between"><h3>${typeName(r.cake_type)} · ${r.flavor}</h3>${r.my_quote ? h`<b>${money(r.my_quote.cake_price)}</b>` : ''}</div>
           <div class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${EGG[r.egg_pref]} · ${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}</div>
           <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.budget ? h`<span class="badge">Budget ${money(r.budget)}</span>` : ''}<span class="meta">${r.bucket === 'new' ? `Quote by ${fmtDateTime(r.quotes_close_at)}` : `Received ${ago(r.received_at)}`}</span></div></div></a>`;
       return { html: h`<section class="page mid">${head()}
@@ -142,7 +142,7 @@ export function registerBakery(route) {
       const orders = await GET('/api/orders');
       const active = orders.filter((o) => !['completed', 'cancelled'].includes(o.status));
       const past = orders.filter((o) => ['completed', 'cancelled'].includes(o.status));
-      const rows = (list) => h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Cake</th><th>Customer</th><th>You get</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${o.cake_type} · ${o.flavor}<br><small class="muted">${o.area} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'}</small></td><td>${o.contact_name || '—'}</td><td>${money(o.bakery_amount)}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>`;
+      const rows = (list) => h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Date</th><th>Cake</th><th>Customer</th><th>You get</th><th>Status</th><th></th></tr></thead><tbody>${list.map((o) => h`<tr><td class="nowrap">${fmtDate(o.delivery_date)}<br><small class="muted">${fmtTime(o.delivery_time)}</small></td><td>${typeName(o.cake_type)} · ${o.flavor}<br><small class="muted">${o.area} · ${o.fulfilment === 'pickup' ? 'Pickup' : 'Delivery'}</small></td><td>${o.contact_name || '—'}</td><td>${money(o.bakery_amount)}</td><td>${statusBadge(o.status)} ${demoBadge(o.is_demo)}</td><td><a href="#/orders/${o.id}">Open</a></td></tr>`)}</tbody></table></div>`;
       return { html: h`<section class="page mid">${head()}
         <h2>Upcoming &amp; in progress</h2>${active.length ? rows(active) : h`<div class="empty"><p>No active orders. Orders appear here once a customer accepts your quotation and completes their booking.</p></div>`}
         ${past.length ? h`<h2 style="margin-top:1.6rem">Past orders</h2>${rows(past)}` : ''}</section>` };
@@ -155,7 +155,7 @@ export function registerBakery(route) {
         <div class="kpis"><div class="kpi"><b>${fn.received}</b><span>Requests received</span></div><div class="kpi"><b>${fn.quoted}</b><span>Quotations sent</span></div><div class="kpi"><b>${fn.won}</b><span>Orders booked</span></div><div class="kpi"><b>${fn.quoted ? Math.round((fn.won / fn.quoted) * 100) + '%' : '—'}</b><span>Quotes that won</span></div></div>
         <div class="kpis" style="margin-top:.75rem"><div class="kpi"><b>${money(s.earnings.earned)}</b><span>Completed orders</span></div><div class="kpi"><b>${money(s.earnings.upcoming)}</b><span>Upcoming (${s.earnings.active} active)</span></div><div class="kpi"><b>${money(s.earnings.commission)}</b><span>Platform fees${state.config.pilot_free ? ' (free pilot)' : ''}</span></div><div class="kpi"><b>${money(s.earnings.net)}</b><span>Net after fees</span></div></div>
         <h2 style="margin-top:1.6rem">By month</h2>
-        ${s.monthly.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Month</th><th>Completed orders</th><th>Total</th></tr></thead><tbody>${s.monthly.map((m) => h`<tr><td>${m.month}</td><td>${m.orders}</td><td>${money(m.total)}</td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>Nothing yet. Completed orders show here.</p></div>`}
+        ${s.monthly.length ? h`<div class="tbl-wrap"><table class="data"><thead><tr><th>Month</th><th>Completed orders</th><th>Total</th></tr></thead><tbody>${s.monthly.map((m) => h`<tr><td>${new Date(m.month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</td><td>${m.orders}</td><td>${money(m.total)}</td></tr>`)}</tbody></table></div>` : h`<div class="empty"><p>Nothing yet. Completed orders show here.</p></div>`}
         <p style="margin-top:1rem"><a href="#/reviews">See your reviews</a></p>
         <p class="small muted">These figures are calculated from your own orders on this platform. Delivery charges are not included, because they pay for the rider we arrange.</p></section>` };
     }
@@ -234,7 +234,7 @@ export function registerBakery(route) {
     }[d.bucket];
     return { html: h`<section class="page">
       <p><a href="#/bakery/dashboard">← Requests</a></p>
-      <div class="page-head"><div><h1>${r.cake_type} · ${r.flavor}</h1><div class="status-line">${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
+      <div class="page-head"><div><h1>${typeName(r.cake_type)} · ${r.flavor}</h1><div class="status-line">${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
         ${q?.status === 'submitted' ? h`<span class="badge final">Quotation sent: ${money(q.cake_price)}</span>` : ''}</div>
       ${!approved ? statusNote(me) : ''}${bucketMsg || ''}
       <div class="two-col" style="margin-top:1rem"><div class="stack">

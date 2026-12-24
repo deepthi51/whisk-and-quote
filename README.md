@@ -61,6 +61,9 @@ It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = ba
 - Without a token, Admin → Deliveries lists what needs a rider, and the admin types in the name, phone and tracking link.
 - Tested against a fake Borzo server only.
 
+## Accounts
+Forgotten passwords are reset with a code sent to the account's email (or its verified phone if only SMS is set up). To change the admin's email, change `ADMIN_EMAIL` and restart; the password stays the same. `SUPPORT_EMAIL` is shown in the footer once set.
+
 ## Email address checking
 Only genuine emails are accepted. Always on: typo domains (gmial.com), throwaway domains and domains with no mail server are rejected, live on the form and again on the server. Optional paid mailbox check: `EMAIL_VERIFY_PROVIDER=kickbox` + `KICKBOX_API_KEY`, or `zerobounce` + `ZEROBOUNCE_API_KEY` (checked against mock servers only). `EMAIL_VERIFY=off` disables it; `EMAIL_VERIFY_STRICT=true` refuses sign-ups when the service is down.
 
