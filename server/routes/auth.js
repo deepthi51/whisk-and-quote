@@ -1,7 +1,7 @@
 import { get, run, now, tx, audit } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, rateLimit, HttpError } from '../lib/app.js';
-import { hashPassword, verifyPassword, fakeVerify, startSession, endSession, endAllSessions, requireAuth } from '../auth.js';
+import { hashPassword, verifyPassword, fakeVerify, startSession, endSession, endAllSessions, requireAuth, isKnownDevice } from '../auth.js';
 import { bakeryProfileSchema, checkBakeryProfile } from '../schemas.js';
 import { notifyAdmins } from '../util.js';
 import { sendOtp, checkOtp, verifyChannel } from '../otp.js';
@@ -13,6 +13,10 @@ async function requireGoodEmail(email) {
 }
 
 const loginLimit = rateLimit({ windowMs: 10 * 60_000, max: 12, key: (req) => req.ip });
+// Counts guesses at one account from all addresses together. Browsers that signed in before are exempt (loginLimit still
+// applies), so a stranger guessing passwords can't lock the real owner out.
+const accountLimit = rateLimit({ windowMs: 60 * 60_000, max: 20, key: (email) => email,
+  message: 'Too many sign-in attempts for this account. Please try again in an hour, or use a browser you have signed in with before.' });
 const registerLimit = rateLimit({ windowMs: 60 * 60_000, max: 15, key: (req) => req.ip });
 
 export function meView(user) {
@@ -122,9 +126,12 @@ export default function (app) {
     loginLimit(req);
     const d = validate({ email: r.email(), password: (v) => { if (typeof v !== 'string' || !v) throw new Error('Password is required.'); return v; } }, await req.json());
     const user = get('SELECT * FROM users WHERE email = ?', d.email);
+    const known = !!user && isKnownDevice(req, user.id);
+    if (!known) accountLimit(d.email); // before the slow check, so parallel guesses are counted too
     const generic = new HttpError(401, 'That email and password do not match.');
     if (!user) { await fakeVerify(d.password); throw generic; }
     if (!(await verifyPassword(d.password, user.password_hash))) throw generic;
+    if (!known) accountLimit.reset(d.email);
     if (user.status !== 'active') throw new HttpError(403, 'This account has been suspended. Please contact support.');
     startSession(req, res, user.id);
     return meView(user);
