@@ -1,6 +1,6 @@
 // Booking & checkout, order tracking, reviews and ratings, issue reporting.
-import { ApiError, h, state, GET, POST, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, typeName, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
-import { chips, imgs } from '../ui.js';
+import { ApiError, h, state, GET, POST, api, $, $$, go, imgUrl, money, stars, demoBadge, fmtDate, fmtTime, fmtDateTime, ago, submitting, val, toast, dialog, statusBadge, isItem, typeName, quoteSize, STATUS_LABEL, sizeText } from '../core.js';
+import { chips, imgs, uploaderHtml, initUploader } from '../ui.js';
 import { zoom } from './public.js';
 
 const FUL = { delivery: 'Delivery', pickup: 'Pickup' };
@@ -195,6 +195,16 @@ export function registerOrders(route) {
         <button class="btn ${d.rider ? 'ghost' : 'primary'}" type="submit">Save rider</button></form>` : '';
     const riderCard = role !== 'admin' && d.rider ? h`<div class="card"><h3>Rider</h3><dl class="kv"><dt>Name</dt><dd>${d.rider.name}</dd><dt>Phone</dt><dd><a href="tel:${d.rider.phone}">${d.rider.phone}</a></dd></dl>${d.rider.link && o.status === 'out_for_delivery' ? h`<p style="margin:.8rem 0 0"><a class="btn sm" href="${d.rider.link}" target="_blank" rel="noopener noreferrer">Track the rider</a></p>` : ''}</div>`
       : role === 'bakery' && needsRider ? h`<div class="card flat"><h3>Rider</h3><p class="small muted" style="margin:0">We send a rider to you. Please have the cake ready by <b>${fmtDateTime(d.collect_at)}</b>. You don’t need to do anything else.</p></div>` : '';
+    // Photo of the finished cake: the customer can ask for it, and the bakery can add it without being asked.
+    const thing = isItem(r.cake_type) ? 'order' : 'cake';
+    const canAdd = role === 'bakery' && ['preparing', 'ready', 'out_for_delivery', 'delivered', 'completed'].includes(o.status) && d.photos.length < 4;
+    const canAsk = role === 'customer' && !d.photos.length && ['ready', 'out_for_delivery'].includes(o.status);
+    const photoCard = d.photos.length || canAdd || canAsk ? h`<div class="card" id="photo-card"><h2>Photo of the finished ${thing}</h2>
+        ${d.photos.length ? imgs(d.photos, 'refs big', `The finished ${thing}`) : ''}
+        ${canAsk ? (d.photo_asked ? h`<p style="margin:0">You asked for a photo. We’ll notify you when the bakery adds it.</p>` : h`<p class="muted">Would you like to see your ${thing} before it reaches you?</p><button class="btn" type="button" id="ask-photo">Ask for a photo</button>`) : ''}
+        ${canAdd ? h`${d.photo_asked && !d.photos.length ? h`<div class="note-box" style="margin-bottom:.8rem"><b>The customer asked for a photo.</b></div>` : ''}
+          <form id="photo-form" novalidate><p class="form-alert" hidden role="alert"></p>${uploaderHtml('fin', { label: d.photos.length ? 'Add another photo' : 'Add a photo', field: 'images', hint: 'Take it before the order leaves you. It also protects you if something is damaged on the way.' })}<button class="btn dark sm" type="submit">Send to the customer</button>
+          <p class="small muted" style="margin:.6rem 0 0">Only this customer and our team can see it.</p></form>` : ''}</div>` : '';
     const online = o.payment_method === 'online';
     const payText = role === 'bakery'
       ? (d.payout?.paid_at ? `We paid you ${money(d.payout.amount)} on ${fmtDate(d.payout.paid_at)}.${d.payout.reference ? ` Reference: ${d.payout.reference}.` : ''}` : cancelled ? '' : online ? 'The customer has paid us. We send your money after the order is completed.' : 'The customer pays when they get the cake.')
@@ -208,7 +218,9 @@ export function registerOrders(route) {
       ${role === 'customer' && o.status === 'delivered' ? h`<div class="note-box" style="margin-bottom:1rem">Your cake was marked ${o.fulfilment === 'pickup' ? 'handed over' : 'delivered'}. Please confirm you have it. If you don’t, it’s completed automatically after a day.</div>` : ''}
       <div class="two-col"><div class="stack">
         ${trackCard}${autoCard}${riderForm}
+        ${d.photo_asked || d.photos.length ? photoCard : ''}
         <div class="card"><h2>Progress</h2>${timeline}</div>
+        ${d.photo_asked || d.photos.length ? '' : photoCard}
         ${d.review ? h`<div class="card"><h2>${role === 'customer' ? 'Your review' : 'Customer review'}</h2><div>${stars(d.review.rating)} <b>${d.review.title || ''}</b></div>${d.review.body ? h`<p>${d.review.body}</p>` : ''}${d.review.reply ? h`<div class="note-box"><b>Bakery reply</b><br>${d.review.reply}</div>` : ''}</div>` : ''}
         ${d.can_review ? h`<div class="card"><h2>How was ${d.bakery.name}?</h2><p class="muted small">Your review helps other customers choose, and helps the bakery.</p>${reviewFormHtml(o.id)}</div>` : ''}
       </div>
@@ -233,6 +245,19 @@ export function registerOrders(route) {
         if (note === null) return;
         try { await POST(`/api/orders/${o.id}/status`, { note: note || null }); toast('Status updated.'); reload(); } catch (er) { toast(er.message, 'error'); }
       });
+      $('#ask-photo', app)?.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try { await POST(`/api/orders/${o.id}/photo-request`); toast('We’ve asked the bakery for a photo.'); reload(); } catch (er) { toast(er.message, 'error'); e.target.disabled = false; }
+      });
+      const pf = $('#photo-form', app);
+      if (pf) {
+        const up = initUploader(app, 'fin', { max: 4 - d.photos.length });
+        pf.addEventListener('submit', (e) => { e.preventDefault(); submitting(pf, async () => {
+          if (!up.files().length) throw new ApiError(400, 'Please choose a photo.', { images: 'Please choose a photo.' });
+          const fd = new FormData(); up.files().forEach((x) => fd.append('images', x, x.name || 'photo.jpg'));
+          await api('POST', `/api/orders/${o.id}/photos`, fd); toast('Photo sent to the customer.'); reload();
+        }); });
+      }
       if (inDelivery) onLeave(followDelivery(app, o, d.rider?.name || null, reload));
       $('[data-courier]', app)?.addEventListener('click', async (e) => {
         const act = e.target.dataset.courier;

@@ -293,7 +293,19 @@ test('order tracking, completion, review, reply', async () => {
   const step = async (who) => { const r = await who.post(`/api/orders/${ctx.orderId}/status`, {}); return r.data.status || r.status; };
   assert.equal(await step(ctx.admin), 403, 'the bakery does the baking steps');
   assert.equal(await step(ctx.b[0]), 'preparing');
+  // the customer can ask for a photo only once the cake is ready
+  assert.equal((await ctx.cust.post(`/api/orders/${ctx.orderId}/photo-request`)).status, 409);
   assert.equal(await step(ctx.b[0]), 'ready');
+  assert.equal((await ctx.cust.post(`/api/orders/${ctx.orderId}/photo-request`)).status, 200);
+  assert.ok((await ctx.b[0].get('/api/notifications')).data.items.some((n) => n.type === 'photo_request'));
+  const photo = () => { const fd = new FormData(); fd.append('images', new Blob([PNG], { type: 'image/png' }), 'cake.png'); return fd; };
+  assert.equal((await ctx.b[1].call('POST', `/api/orders/${ctx.orderId}/photos`, photo())).status, 403, 'only the bakery that made it');
+  assert.equal((await ctx.b[0].call('POST', `/api/orders/${ctx.orderId}/photos`, photo())).status, 200);
+  const seen = (await ctx.cust.get(`/api/orders/${ctx.orderId}`)).data;
+  assert.equal(seen.photos.length, 1);
+  for (const [who, status] of [[ctx.cust, 200], [ctx.b[0], 200], [ctx.admin, 200], [ctx.b[1], 403], [new Client(), 401]]) {
+    assert.equal((await who.call('GET', `/api/files/${seen.photos[0]}`, undefined, { raw: true })).status, status);
+  }
   // Delivery is not the bakery's job, and the cake can't leave until our team has a rider.
   assert.equal(await step(ctx.b[0]), 403);
   assert.equal(await step(ctx.admin), 400);

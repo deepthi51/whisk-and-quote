@@ -178,6 +178,11 @@ CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
 -- A quotation can be re-accepted after an abandoned booking, but only one live order may exist for it.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_active_quote ON orders(quotation_id) WHERE status != 'cancelled';
 CREATE INDEX IF NOT EXISTS idx_orders_bakery ON orders(bakery_id, status);
+CREATE TABLE IF NOT EXISTS order_photos (
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, created_at TEXT NOT NULL,
+  PRIMARY KEY (order_id, file_id)
+);
 CREATE TABLE IF NOT EXISTS order_events (
   id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   status TEXT NOT NULL, note TEXT, actor_role TEXT, created_at TEXT NOT NULL
@@ -255,6 +260,7 @@ for (const [table, name] of [
   ['orders', 'rider_name'], ['orders', 'rider_phone'], ['orders', 'rider_link'],
   ['orders', 'rider_error'], ['orders', 'rider_try_at'], ['orders', 'rider_manual'], // problems with automatic booking
   ['orders', 'payout_amount'], ['orders', 'payout_ref'], ['orders', 'payout_at'],
+  ['orders', 'photo_asked_at'], // the customer asked to see the finished cake
 ]) {
   if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${{ payout_amount: 'INTEGER', rider_manual: 'INTEGER NOT NULL DEFAULT 0' }[name] || 'TEXT'}`);
 }
