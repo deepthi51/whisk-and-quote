@@ -431,3 +431,7 @@ button.link:hover { color: var(--berry); } button.link:active { color: var(--ink
   .hrow input[type=time] { min-width: 0; } .hrow input[id^=ho_] { grid-column: 2; }
 }
 @media (max-width: 345px) { .brand { font-size: .84rem; gap: .35rem; } .nav .links { gap: 0; } .nav .links a { font-size: .72rem; } .nav .links a:not(.btn) { padding: .4rem .25rem; } .nav .links .btn { padding: .4rem .45rem; } }
+
+/* Quote form: one price, everything else folded away */
+.price-main input { font-size: 1.4rem; font-weight: 700; }
+.quote-more { border-top: 1px solid var(--line); margin-top: 1rem; } .quote-more > summary { cursor: pointer; font-weight: 600; padding: .9rem 0; } .quote-more .checkline { margin-bottom: 1rem; }

@@ -252,16 +252,29 @@ export function registerBakery(route) {
     const open = (d.bucket === 'new' || d.bucket === 'quoted') && approved;
     const w = wantedWeight(r);
     const baseW = Math.max(w ?? d.defaults.min_weight_kg, d.defaults.min_weight_kg);
-    const lines = q?.breakdown?.length ? q.breakdown : [{ label: isItem(r.cake_type) ? r.cake_type : 'Cake', amount: '' }];
-    const line = (l) => h`<div class="line"><label class="sr">Item</label><input type="text" data-l="label" value="${l.label}" maxlength="60" placeholder="e.g. Cake, fondant work"><label class="sr">Amount in rupees</label><input type="number" data-l="amount" value="${l.amount}" min="0" step="10" inputmode="numeric" placeholder="₹"><button class="btn ghost sm" type="button" data-rm-line aria-label="Remove line">×</button></div>`;
+    const [main, ...extras] = q?.breakdown?.length ? q.breakdown : [{ label: isItem(r.cake_type) ? r.cake_type : 'Cake', amount: '' }];
+    const line = (l) => h`<div class="line"><label class="sr">Item</label><input type="text" data-l="label" value="${l.label}" maxlength="60" placeholder="e.g. Fondant work"><label class="sr">Amount in rupees</label><input type="number" data-l="amount" value="${l.amount}" min="0" step="10" inputmode="numeric" placeholder="₹"><button class="btn ghost sm" type="button" data-rm-line aria-label="Remove line">×</button></div>`;
     const bucketMsg = {
       booked: h`<div class="note-box" style="background:var(--ok-t);border-color:#B7DFC3;color:var(--ok)"><b>The customer booked your quotation.</b> ${d.order ? h`<a href="#/orders/${d.order.id}">Open the order</a>` : ''}</div>`,
       closed: h`<div class="note-box">This request is closed. ${q?.status === 'not_selected' ? 'The customer chose another bakery.' : 'No more quotations can be sent.'}</div>`,
       declined: h`<div class="note-box">You declined this request${d.decline_reason ? `: ${d.decline_reason}` : ''}.</div>`,
     }[d.bucket];
-    // The customer's flavour first, then the baker's own, then the rest of the site's list.
-    const flavor = q?.confirmed_flavor || (r.flavor === 'Any flavour' ? '' : r.flavor);
-    const flavors = [...new Set([flavor, ...d.defaults.flavors, ...state.config.flavors])].filter((x) => x && x !== 'Other / custom');
+    // Everything the customer already decided is filled in, so a baker normally types only the price.
+    // For "Any flavour" we start with the baker's first flavour; the customer's flavour comes first otherwise.
+    const anyFlavor = r.flavor === 'Any flavour';
+    const own = d.defaults.flavors.filter((x) => x !== 'Other / custom');
+    const flavor = q?.confirmed_flavor || (anyFlavor ? own[0] || '' : r.flavor);
+    const flavors = [...new Set([flavor, ...own, ...state.config.flavors])].filter((x) => x && x !== 'Other / custom');
+    const flavorField = h`<div class="field" data-field="confirmed_flavor"><span id="flavor-l">${anyFlavor ? 'Flavour you’ll make (the customer is happy with any)' : 'Flavour you’ll make'}</span><select id="flavor-pick" aria-labelledby="flavor-l" name="flavor_pick">${options([...flavors, [CUSTOM, 'Another flavour…']], flavor, 'Choose a flavour')}</select>
+          <input type="text" name="confirmed_flavor" aria-label="Type the flavour" placeholder="Type the flavour" value="" maxlength="60" style="margin-top:.5rem" hidden></div>`;
+    const pieces = q?.confirmed_servings ?? r.servings;
+    const weight = q?.confirmed_weight_kg ?? baseW;
+    // The baker's usual notice, or less when the order is already closer than that.
+    const hoursLeft = (new Date(`${r.delivery_date}T${r.delivery_time}:00+05:30`) - Date.now()) / 3600_000;
+    const usual = d.defaults.lead_time_hours;
+    const prep = q?.prep_hours ?? (usual <= hoursLeft - 1 ? usual : Math.max(1, Math.floor(hoursLeft / 2)));
+    const pickup = q ? q.offers_pickup : d.defaults.offers_pickup || r.fulfilment === 'pickup';
+    const changed = !!q && (q.feasibility === 'with_changes' || extras.length > 0 || !!q.notes);
     return { html: h`<section class="page">
       <p><a href="#/bakery/dashboard">← Requests</a></p>
       <div class="page-head"><div><h1>${typeName(r.cake_type)} · ${r.flavor}</h1><div class="status-line">${demoBadge(r.is_demo)}<span class="meta">${sizeText(r)}${sizeText(r) ? ' · ' : ''}${fmtDate(r.delivery_date)} at ${fmtTime(r.delivery_time)} · ${r.area}, ${r.city}</span></div></div>
@@ -276,23 +289,25 @@ export function registerBakery(route) {
           ${d.messages.length ? h`<div class="msgs" style="margin-bottom:.8rem">${d.messages.map((m) => h`<div class="msg ${m.sender_role === 'bakery' ? 'me' : ''}">${m.body}<small>${m.sender_role === 'bakery' ? 'You' : 'Customer'} · ${ago(m.created_at)}</small></div>`)}</div>` : h`<p class="muted small">Unsure about the design or size? Ask the customer. You don’t need to quote first.</p>`}
           ${open || (approved && d.bucket !== 'declined' && r.status === 'open') ? h`<button class="btn sm" id="ask">Ask the customer a question</button>` : ''}</div>
       </div>
-      <div>${open ? h`<form id="qf" class="card" novalidate><h2>${q ? 'Update your quotation' : 'Send a quotation'}</h2>
+      <div>${open ? h`<form id="qf" class="card" novalidate><h2>${q ? 'Update your price' : 'Send your price'}</h2>
         <p class="form-alert" hidden role="alert"></p>
-        <p class="muted small">This is a final price the customer can accept. Be sure you can make it.</p>
+        <label class="field price-main" data-field="breakdown"><span>Your price for ${[sizeText(r), typeName(r.cake_type).toLowerCase()].filter(Boolean).join(', ')} (₹)</span><input type="number" id="price" min="1" step="1" inputmode="numeric" placeholder="e.g. 1200" value="${main.amount}" required><small class="hint">Only for the ${isItem(r.cake_type) ? 'order' : 'cake'}. We add the delivery charge and send the rider.</small></label>
+        ${anyFlavor ? flavorField : ''}
+        <p class="small muted" id="promise"></p>
+        <details class="quote-more" ${changed ? 'open' : ''}><summary>Change something or add a note (optional)</summary><div>
         <fieldset class="field" data-field="feasibility"><legend>Can you make this design?</legend>${chips('feasibility', [['yes', 'Yes, as shown'], ['with_changes', 'Yes, with changes']], [q?.feasibility || 'yes'], { radio: true })}</fieldset>
-        <label class="field" id="dn-wrap" data-field="design_note"><span>What would you change? <small class="hint" style="display:inline">(required if with changes)</small></span><textarea name="design_note" maxlength="600" style="min-height:70px">${q?.design_note || ''}</textarea></label>
-        <div class="two"><div class="field" data-field="confirmed_flavor"><span id="flavor-l">Flavour you’ll make</span><select id="flavor-pick" aria-labelledby="flavor-l" name="flavor_pick">${options([...flavors, [CUSTOM, 'Another flavour…']], flavor, 'Choose a flavour')}</select>
-          <input type="text" name="confirmed_flavor" aria-label="Type the flavour" placeholder="Type the flavour" value="" maxlength="60" style="margin-top:.5rem" hidden></div>
-          ${isItem(r.cake_type) ? h`<label class="field"><span>Number of pieces</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? ''}" inputmode="numeric" required></label>` : h`<label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${q?.confirmed_weight_kg ?? baseW}" inputmode="decimal" required></label>`}</div>
-        ${isItem(r.cake_type) ? '' : h`<label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${q?.confirmed_servings ?? r.servings ?? Math.round(baseW * 10)}" inputmode="numeric"></label>`}
-        <div class="field" data-field="breakdown"><span>Price breakdown</span><div class="price-lines" id="lines">${lines.map(line)}</div><button class="btn ghost sm" type="button" id="add-line">+ Add a line</button></div>
-        <label class="field"><span>Preparation time (hours)</span><input type="number" name="prep_hours" min="1" max="720" value="${q?.prep_hours ?? d.defaults.lead_time_hours}" inputmode="numeric" required></label>
-        <fieldset class="field" data-field="offers_pickup"><legend>Delivery</legend>
-          <p class="small muted" style="margin:0">We arrange the rider and add the delivery charge for the customer. Quote only for the cake.</p>
-          <label class="checkline"><input type="checkbox" name="offers_pickup" ${(q ? q.offers_pickup : d.defaults.offers_pickup) ? 'checked' : ''}><span>Customer can pick up${r.fulfilment === 'pickup' ? ' (the customer plans to pick up)' : ''}</span></label></fieldset>
-        <label class="field"><span>Quotation valid for</span><select name="validity_hours">${options([[6, '6 hours'], [12, '12 hours'], [24, '24 hours'], [48, '2 days'], [72, '3 days'], [168, '7 days']], 24)}</select><small class="hint">It ends sooner if needed, so you always get your full preparation time.</small></label>
-        <label class="field"><span>Note to the customer (optional)</span><textarea name="notes" maxlength="800" style="min-height:70px">${q?.notes || ''}</textarea></label>
-        <div class="sticky-sum"><div><span class="muted small">Cake price</span><br><b id="tot">₹0</b></div><button class="btn primary" type="submit">${q?.status === 'submitted' ? 'Update quotation' : 'Send quotation'}</button></div>
+        <label class="field" id="dn-wrap" data-field="design_note"><span>What would you change?</span><textarea name="design_note" maxlength="600" style="min-height:70px">${q?.design_note || ''}</textarea></label>
+        ${anyFlavor ? '' : flavorField}
+        ${isItem(r.cake_type) ? h`<label class="field"><span>Number of pieces</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${pieces ?? ''}" inputmode="numeric" required></label>`
+    : h`<div class="two"><label class="field"><span>Weight (kg)</span><input type="number" name="confirmed_weight_kg" min="0.25" max="50" step="0.25" value="${weight}" inputmode="decimal" required></label>
+          <label class="field"><span>Servings</span><input type="number" name="confirmed_servings" min="1" max="1000" value="${pieces ?? Math.round(baseW * 10)}" inputmode="numeric"></label></div>`}
+        <label class="field"><span>Preparation time (hours)</span><input type="number" name="prep_hours" min="1" max="720" value="${prep}" inputmode="numeric" required></label>
+        <div class="field"><span>Extra charges</span><div class="price-lines" id="lines">${extras.map(line)}</div><button class="btn ghost sm" type="button" id="add-line">+ Add a charge</button></div>
+        <label class="checkline"><input type="checkbox" name="offers_pickup" ${pickup ? 'checked' : ''}><span>Customer can pick up${r.fulfilment === 'pickup' ? ' (the customer plans to pick up)' : ''}</span></label>
+        <label class="field"><span>Price valid for</span><select name="validity_hours">${options([[6, '6 hours'], [12, '12 hours'], [24, '24 hours'], [48, '2 days'], [72, '3 days'], [168, '7 days']], 24)}</select><small class="hint">It ends sooner if needed, so you always get your full preparation time.</small></label>
+        <label class="field"><span>Note to the customer</span><textarea name="notes" maxlength="800" style="min-height:70px">${q?.notes || ''}</textarea></label>
+        </div></details>
+        <div class="sticky-sum"><div><span class="muted small">Cake price</span><br><b id="tot">₹0</b></div><button class="btn primary" type="submit">${q?.status === 'submitted' ? 'Update price' : 'Send price'}</button></div>
         <div class="row" style="margin-top:.8rem">${q?.status === 'submitted' ? h`<button class="btn ghost sm" type="button" id="withdraw">Withdraw quotation</button>` : ''}${!q || q.status !== 'accepted' ? h`<button class="btn ghost sm" type="button" id="decline">Decline this request</button>` : ''}</div>
       </form>` : h`<div class="card"><h2>Your quotation</h2>${q ? h`<p><b>${money(q.cake_price)}</b> · ${q.status.replace('_', ' ')}</p>` : h`<p class="muted">You didn’t send a quotation for this request.</p>`}</div>`}</div></div></section>`,
     setup: (app) => {
@@ -305,25 +320,33 @@ export function registerBakery(route) {
       const f = $('#qf', app); if (!f) return;
       const L = $('#lines', app);
       const read = () => $$('.line', L).map((x) => ({ label: $('[data-l=label]', x).value.trim(), amount: $('[data-l=amount]', x).value })).filter((x) => x.label || x.amount !== '');
-      const total = () => { const t = read().reduce((s, x) => s + (Number(x.amount) || 0), 0); $('#tot', app).textContent = money(t); };
+      const price = $('#price', app);
+      const chosenFlavor = () => (val(f, 'flavor_pick') === CUSTOM ? val(f, 'confirmed_flavor') : val(f, 'flavor_pick'));
+      const total = () => {
+        $('#tot', app).textContent = money(read().reduce((s, x) => s + (Number(x.amount) || 0), Number(price.value) || 0));
+        const size = isItem(r.cake_type) ? `${val(f, 'confirmed_servings') || '?'} pieces` : `${val(f, 'confirmed_weight_kg') || '?'} kg`;
+        $('#promise', app).textContent = `The customer will see: ${[chosenFlavor(), size, `${val(f, 'prep_hours') || '?'} hours to prepare`].filter(Boolean).join(', ')}${val(f, 'feasibility') === 'with_changes' ? ', with changes to the design' : ', made as they asked'}.`;
+      };
       $('#flavor-pick', app).addEventListener('change', (e) => { const custom = f.elements.confirmed_flavor; custom.hidden = e.target.value !== CUSTOM; if (!custom.hidden) custom.focus(); });
       const dn = () => { $('#dn-wrap', app).style.display = val(f, 'feasibility') === 'with_changes' ? '' : 'none'; };
       f.addEventListener('input', total); f.addEventListener('change', () => { total(); dn(); }); total(); dn();
       $('#add-line', app).addEventListener('click', () => { if ($$('.line', L).length < 12) { L.insertAdjacentHTML('beforeend', line({ label: '', amount: '' }).s); $$('[data-l=label]', L).at(-1).focus(); } });
-      L.addEventListener('click', (e) => { if (e.target.closest('[data-rm-line]') && $$('.line', L).length > 1) { e.target.closest('.line').remove(); total(); } });
+      L.addEventListener('click', (e) => { if (e.target.closest('[data-rm-line]')) { e.target.closest('.line').remove(); total(); } });
       f.addEventListener('submit', (e) => {
         e.preventDefault();
         submitting(f, async () => {
-          if (!val(f, 'flavor_pick') || (val(f, 'flavor_pick') === CUSTOM && !val(f, 'confirmed_flavor'))) { const m = 'Please choose the flavour you’ll make.'; throw new ApiError(400, m, { confirmed_flavor: m }); }
-          const breakdown = read().map((x) => ({ label: x.label, amount: x.amount === '' ? NaN : Number(x.amount) }));
-          if (breakdown.some((x) => !x.label || Number.isNaN(x.amount))) { const m = 'Each price line needs a name and an amount.'; throw new ApiError(400, m, { breakdown: m }); }
+          if (!(Number(price.value) > 0)) { const m = 'Please enter your price.'; throw new ApiError(400, m, { breakdown: m }); }
+          if (!chosenFlavor()) { const m = 'Please choose the flavour you’ll make.'; throw new ApiError(400, m, { confirmed_flavor: m }); }
+          const extra = read().map((x) => ({ label: x.label, amount: x.amount === '' ? NaN : Number(x.amount) }));
+          if (extra.some((x) => !x.label || Number.isNaN(x.amount))) { $('.quote-more', app).open = true; throw new ApiError(400, 'Each extra charge needs a name and an amount.'); }
+          const breakdown = [{ label: main.label, amount: Number(price.value) }, ...extra];
           await POST(`/api/bakery/requests/${params.id}/quote`, {
             feasibility: val(f, 'feasibility'), design_note: val(f, 'design_note') || null, breakdown,
-            confirmed_flavor: val(f, 'flavor_pick') === CUSTOM ? val(f, 'confirmed_flavor') : val(f, 'flavor_pick'), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
+            confirmed_flavor: chosenFlavor(), confirmed_weight_kg: num(f, 'confirmed_weight_kg'),
             confirmed_servings: num(f, 'confirmed_servings'), prep_hours: num(f, 'prep_hours'),
             offers_pickup: checked(f, 'offers_pickup'), validity_hours: Number(val(f, 'validity_hours')), notes: val(f, 'notes') || null,
           });
-          toast('Quotation sent to the customer.'); go(`#/bakery/requests/${params.id}`);
+          toast('Your price was sent to the customer.'); go(`#/bakery/requests/${params.id}`);
         });
       });
       $('#withdraw', app)?.addEventListener('click', async () => {
