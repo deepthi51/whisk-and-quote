@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_SETTINGS, HYDERABAD_AREAS } from './constants.js';
+import { DEFAULT_SETTINGS, HYDERABAD_AREAS, OLD_CUPCAKES } from './constants.js';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -243,6 +243,11 @@ CREATE TABLE IF NOT EXISTS audit_log (
 db.exec(SCHEMA);
 try { db.exec('ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
 try { db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
+// Bakers who picked the old "Cupcakes / dessert table" now have "Cupcakes".
+for (const b of all('SELECT id, categories FROM bakeries WHERE categories LIKE ?', `%${OLD_CUPCAKES}%`)) {
+  const cats = JSON.parse(b.categories).map((c) => (c === OLD_CUPCAKES ? 'Cupcakes' : c));
+  run('UPDATE bakeries SET categories = ? WHERE id = ?', JSON.stringify([...new Set(cats)]), b.id);
+}
 
 // Columns added after the first release. Each is skipped if the database already has it.
 for (const [table, name] of [

@@ -3,7 +3,7 @@
 import { all, get, run, now, settingNum } from './db.js';
 import { j, notify, bakeryStats, effectiveWeight } from './util.js';
 import { alertNewRequest } from './whatsapp.js';
-import { isBakedItem } from './constants.js';
+import { isBakedItem, OLD_CUPCAKES } from './constants.js';
 
 const BUSY_STATUSES = "('confirmed','preparing','ready','out_for_delivery','delivered','completed')";
 
@@ -19,7 +19,8 @@ function whyNot(b, request) {
   if (request.egg_pref === 'eggless' && !b.offers_eggless) return 'eggless';
   // Cake type (only filters when the bakery lists what it makes)
   const cats = j(b.categories);
-  if (cats.length && request.cake_type !== 'Other' && !cats.includes(request.cake_type)) return 'type';
+  const wanted = request.cake_type === OLD_CUPCAKES ? 'Cupcakes' : request.cake_type;
+  if (cats.length && wanted !== 'Other' && !cats.includes(wanted)) return 'type';
   // Fulfilment method
   if (request.fulfilment === 'delivery' ? !b.offers_delivery : request.fulfilment === 'pickup' ? !b.offers_pickup : !b.offers_delivery && !b.offers_pickup) return 'fulfilment';
   // Date & lead time

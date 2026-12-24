@@ -1,7 +1,8 @@
 // Requests reach bakers whatever order things happen in, and a baker who isn't sent one is told why.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -97,6 +98,20 @@ test('changing the profile brings in requests that were already open', async () 
 test('“Other” cakes go to a bakery whatever it has ticked', async () => {
   const b = await bakery({ categories: ['Wedding'] }); await b.approve();
   const r = await ask({ cake_type: 'Other' });
+  assert.ok(await b.sees(r.id));
+  await b.suspend();
+});
+
+test('a baker who picked the old “Cupcakes / dessert table” gets cupcake requests, in any flavour', async () => {
+  const b = await bakery({ categories: ['Birthday'], flavors: ['Chocolate truffle'] }); await b.approve();
+  const file = path.join(dataDir, fs.readdirSync(dataDir).find((f) => /\.(db|sqlite)$/.test(f)));
+  const old = new DatabaseSync(file);
+  old.prepare('UPDATE bakeries SET categories = ? WHERE name = ?').run(JSON.stringify(['Birthday', 'Cupcakes / dessert table']), `Bakery ${n}`);
+  old.close();
+  const upgrade = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', "import('./server/db.js')"], { cwd: root, env: { ...process.env, DATA_DIR: dataDir }, encoding: 'utf8' });
+  assert.equal(upgrade.status, 0, upgrade.stderr);
+  assert.deepEqual((await b.call('GET', '/api/bakery/me')).categories, ['Birthday', 'Cupcakes']);
+  const r = await ask({ cake_type: 'Cupcakes', weight_kg: null, servings: 50, flavor: 'Red velvet' });
   assert.ok(await b.sees(r.id));
   await b.suspend();
 });

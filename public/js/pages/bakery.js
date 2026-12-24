@@ -33,7 +33,7 @@ function profileFields(b = {}) {
     </div>
     <div class="form-sec"><h2>What you make</h2>
       <fieldset class="field" data-field="categories"><legend>Cakes and other bakes</legend>${chips('categories', cfg.categories, b.categories || [])}</fieldset>
-      <fieldset class="field" data-field="flavors"><legend>Flavours</legend>${chips('flavors', cfg.flavors, knownFlavors)}
+      <fieldset class="field" data-field="flavors"><legend>Flavours</legend><small class="hint" style="margin:-.2rem 0 .5rem">You still get requests for other flavours. Tick your best ones to be listed higher.</small>${chips('flavors', cfg.flavors, knownFlavors)}
         <input type="text" name="other_flavors" value="${otherFlavors}" placeholder="Other flavours, separated by commas" style="margin-top:.5rem" aria-label="Other flavours"></fieldset>
       <fieldset class="field" data-field="offers_egg"><legend>Egg options</legend>
         <label class="checkline"><input type="checkbox" name="offers_egg" ${b.offers_egg ?? true ? 'checked' : ''}><span>I make cakes with egg</span></label>
