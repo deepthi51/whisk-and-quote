@@ -1,5 +1,5 @@
 // Bakery side: registration, dashboard (requests, orders, earnings, profile, availability) and quoting.
-import { ApiError, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, isItem, typeName, STATUS_LABEL } from '../core.js';
+import { ApiError, render, h, state, GET, POST, PUT, DEL, $, $$, go, api, imgUrl, money, demoBadge, fmtDate, fmtTime, fmtDateTime, timeLeft, ago, submitting, val, checked, multi, homeFor, updateNav, toast, dialog, statusBadge, sizeText, isItem, typeName, STATUS_LABEL } from '../core.js';
 import { bindEmailCheck, otpHtml, bindOtp, otpValues, chips, options, tabs, uploaderHtml, initUploader, hoursHtml, readHours, areaChips, bindCityAreas, csvList, statusNote, imgs } from '../ui.js';
 import { zoom } from './public.js';
 
@@ -77,6 +77,23 @@ function readProfile(f) {
   };
 }
 
+const plural = (n) => `${n} open request${n === 1 ? '' : 's'}`;
+/** Tells a bakery which open requests it isn't getting, and what to change. */
+const MISSED = {
+  area: (m) => `${plural(m.count)} in areas you haven’t ticked: ${m.details.join(', ')}.`,
+  type: (m) => `${plural(m.count)} for things you haven’t ticked under “What you make”: ${m.details.join(', ')}.`,
+  egg: (m) => `${plural(m.count)} for cakes with egg.`, eggless: (m) => `${plural(m.count)} for eggless cakes.`,
+  fulfilment: (m) => `${plural(m.count)} for customers who want to pick up.`,
+  notice: (m) => `${plural(m.count)} needed sooner than the notice you ask for.`,
+  size: (m) => `${plural(m.count)} smaller than your smallest cake.`, budget: (m) => `${plural(m.count)} below your minimum order.`,
+  full: (m) => `${plural(m.count)} on days when you already have your most orders per day.`,
+  day_off: (m) => `${plural(m.count)} on dates you marked as unavailable.`, paused: (m) => `${plural(m.count)}, because you have paused new requests.`,
+};
+const missedHtml = (list) => (list.length ? h`<div class="card flat" style="margin-top:1.2rem"><h3>Requests you’re not getting</h3>
+  <ul class="small" style="padding-left:1.2rem;margin:.4rem 0 .8rem">${list.map((m) => h`<li>${MISSED[m.reason](m)}</li>`)}</ul>
+  <div class="row">${list.some((m) => !['paused', 'day_off'].includes(m.reason)) ? h`<a class="btn sm" href="#/bakery/dashboard?tab=profile">Change my profile</a>` : ''}${list.some((m) => ['paused', 'day_off'].includes(m.reason)) ? h`<a class="btn sm" href="#/bakery/dashboard?tab=availability">Change my availability</a>` : ''}</div>
+  <p class="small muted" style="margin:.6rem 0 0">Once you save a change, open requests that fit appear here straight away.</p></div>` : '');
+
 const TABS = [['requests', 'Requests'], ['orders', 'Orders'], ['earnings', 'Earnings'], ['availability', 'Availability'], ['profile', 'Profile & photos']];
 
 export function registerBakery(route) {
@@ -116,7 +133,7 @@ export function registerBakery(route) {
   }, { title: 'Register your bakery' });
 
   // ---------- Dashboard ----------
-  route('/bakery/dashboard', async ({ query }) => {
+  route('/bakery/dashboard', async ({ query, onLeave }) => {
     const tab = TABS.some(([k]) => k === query.tab) ? query.tab : 'requests';
     const me = await GET('/api/bakery/me');
     state.bakery = { ...(state.bakery || {}), id: me.id, name: me.name, status: me.status, status_reason: me.status_reason };
@@ -124,7 +141,7 @@ export function registerBakery(route) {
       ${statusNote(me)}${tabs(TABS.map(([k, l, c]) => [`#/bakery/dashboard?tab=${k}`, l, c]), `#/bakery/dashboard?tab=${tab}`)}`;
 
     if (tab === 'requests') {
-      const list = await GET('/api/bakery/requests');
+      const [list, missed] = await Promise.all([GET('/api/bakery/requests'), GET('/api/bakery/missed')]);
       const groups = [
         ['new', 'New requests', 'Waiting for your quotation.'], ['quoted', 'Quoted', 'Waiting for the customer to choose.'],
         ['booked', 'Booked', 'The customer chose you.'], ['closed', 'Closed', 'No longer open for quotes.'], ['declined', 'Declined', 'You passed on these.'],
@@ -135,7 +152,16 @@ export function registerBakery(route) {
           <div class="row" style="margin-top:.4rem">${demoBadge(r.is_demo)}${r.budget ? h`<span class="badge">Budget ${money(r.budget)}</span>` : ''}<span class="meta">${r.bucket === 'new' ? `Quote by ${fmtDateTime(r.quotes_close_at)}` : `Received ${ago(r.received_at)}`}</span></div></div></a>`;
       return { html: h`<section class="page mid">${head()}
         ${list.length ? groups.map(([k, title, sub]) => { const items = list.filter((r) => r.bucket === k); return items.length ? h`<div class="section" style="padding-top:1rem"><h2>${title} <span class="meta" style="font-family:var(--f-body);font-size:.95rem">${items.length} · ${sub}</span></h2><div class="stack">${items.map(row)}</div></div>` : ''; })
-    : h`<div class="empty"><h2>No requests yet</h2><p>${me.status === 'approved' ? 'Requests that match your areas, cake types and free dates will appear here. You’ll be notified when one arrives.' : 'Requests will appear here once your registration is verified.'}</p>${me.status === 'approved' ? '' : h`<a class="btn" href="#/bakery/dashboard?tab=profile">Complete your profile</a>`}</div>`}</section>` };
+    : h`<div class="empty"><h2>No requests yet</h2><p>${me.status === 'approved' ? 'Requests that match your areas, cake types and free dates will appear here. You’ll be notified when one arrives.' : 'Requests will appear here once your registration is verified.'}</p>${me.status === 'approved' ? '' : h`<a class="btn" href="#/bakery/dashboard?tab=profile">Complete your profile</a>`}</div>`}${missedHtml(missed)}</section>`,
+      setup: () => {
+        // New requests appear without reloading the page.
+        const sig = (x) => JSON.stringify(x.map((r) => [r.id, r.bucket]));
+        const timer = setInterval(async () => {
+          if (document.hidden) return;
+          try { const next = await GET('/api/bakery/requests'); if (sig(next) !== sig(list)) { if (next.length > list.length) toast('A new request just arrived.'); render(); } } catch { /* offline: try again next time */ }
+        }, 15000);
+        onLeave(() => clearInterval(timer));
+      } };
     }
 
     if (tab === 'orders') {

@@ -7,6 +7,7 @@ import { saveUpload, deleteFile } from '../files.js';
 import { j, notify, addHours } from '../util.js';
 import { requestForBakery, quoteView, areaNames } from '../views.js';
 import { isBakedItem } from '../constants.js';
+import { distributeOpen, missedRequests } from '../matching.js';
 import { keyFor } from '../otp.js';
 
 function recipientFor(req) {
@@ -72,6 +73,7 @@ export default function (app) {
       const same = keyFor('phone', d.phone) === keyFor('phone', req.user.phone || ''); // a new number has not been verified yet
       run('UPDATE users SET name = ?, phone = ?, phone_verified = CASE WHEN ? THEN phone_verified ELSE 0 END WHERE id = ?', d.owner_name, d.phone, same ? 1 : 0, req.user.id);
     });
+    distributeOpen(); // open requests may fit now
     return privateProfile(get('SELECT * FROM bakeries WHERE id = ?', req.bakery.id));
   });
 
@@ -85,6 +87,7 @@ export default function (app) {
       run('DELETE FROM bakery_blackouts WHERE bakery_id = ?', req.bakery.id);
       for (const day of new Set(d.blackouts)) run('INSERT INTO bakery_blackouts(bakery_id, day) VALUES (?,?)', req.bakery.id, day);
     });
+    distributeOpen();
     return { ok: true };
   });
 
@@ -136,6 +139,8 @@ export default function (app) {
   });
 
   // ---- Incoming requests ----
+  app.get('/api/bakery/missed', requireBakery, (req) => missedRequests(req.bakery));
+
   app.get('/api/bakery/requests', requireBakery, (req) => {
     const rows = all(
       `SELECT rr.status AS recipient_status, rr.created_at AS received_at, r.* FROM request_recipients rr

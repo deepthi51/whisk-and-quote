@@ -7,55 +7,78 @@ import { isBakedItem } from './constants.js';
 
 const BUSY_STATUSES = "('confirmed','preparing','ready','out_for_delivery','delivered','completed')";
 
-/** Returns every approved bakery that passes all hard requirements, with a relevance score. */
-export function findMatches(request) {
-  // An area that isn't switched on (one a customer typed because it wasn't listed) has no bakeries yet,
-  // so the request goes to bakeries across the whole city; each can still decline.
-  const listed = get('SELECT active FROM areas WHERE id = ?', request.area_id)?.active === 1;
-  const candidates = all(
-    `SELECT b.* FROM bakeries b JOIN users u ON u.id = b.user_id
-      WHERE b.status = 'approved' AND u.status = 'active' AND b.accepting_requests = 1
-        AND b.city_id = ?
-        AND (? = 0 OR b.serves_all_city = 1 OR EXISTS (SELECT 1 FROM bakery_areas ba WHERE ba.bakery_id = b.id AND ba.area_id = ?))`,
-    request.city_id, listed ? 1 : 0, request.area_id);
+const cityBakeries = (cityId) => all(
+  `SELECT b.* FROM bakeries b JOIN users u ON u.id = b.user_id
+    WHERE b.status = 'approved' AND u.status = 'active' AND b.city_id = ?`, cityId);
 
-  const weight = effectiveWeight(request);
+/** Why this bakery would not be sent this request, or null when it fits. Also shown to the bakery (see missedRequests). */
+function whyNot(b, request) {
+  if (!b.accepting_requests) return 'paused';
+  // Egg / eggless
+  if (request.egg_pref === 'egg' && !b.offers_egg) return 'egg';
+  if (request.egg_pref === 'eggless' && !b.offers_eggless) return 'eggless';
+  // Cake type (only filters when the bakery lists what it makes)
+  const cats = j(b.categories);
+  if (cats.length && request.cake_type !== 'Other' && !cats.includes(request.cake_type)) return 'type';
+  // Fulfilment method
+  if (request.fulfilment === 'delivery' ? !b.offers_delivery : request.fulfilment === 'pickup' ? !b.offers_pickup : !b.offers_delivery && !b.offers_pickup) return 'fulfilment';
+  // Date & lead time
   const hoursUntil = (new Date(request.delivery_ts).getTime() - Date.now()) / 3600_000;
-  const stats = bakeryStats(candidates.map((b) => b.id));
-  const matches = [];
+  if (hoursUntil < b.lead_time_hours) return 'notice';
+  if (get('SELECT 1 FROM bakery_blackouts WHERE bakery_id = ? AND day = ?', b.id, request.delivery_date)) return 'day_off';
+  const booked = get(
+    `SELECT COUNT(*) AS n FROM orders WHERE bakery_id = ? AND delivery_date = ? AND status IN ${BUSY_STATUSES}`,
+    b.id, request.delivery_date).n;
+  if (booked >= b.max_orders_per_day) return 'full';
+  // Minimum order requirements
+  const weight = effectiveWeight(request);
+  if (weight != null && weight < b.min_weight_kg) return 'size';
+  if (request.budget != null && b.min_order_amount && request.budget < b.min_order_amount) return 'budget';
+  return null;
+}
 
-  for (const b of candidates) {
-    // Fulfilment method
-    if (request.fulfilment === 'delivery' && !b.offers_delivery) continue;
-    if (request.fulfilment === 'pickup' && !b.offers_pickup) continue;
-    if (request.fulfilment === 'either' && !b.offers_delivery && !b.offers_pickup) continue;
-    // Egg / eggless
-    if (request.egg_pref === 'egg' && !b.offers_egg) continue;
-    if (request.egg_pref === 'eggless' && !b.offers_eggless) continue;
-    // Date & lead time
-    if (hoursUntil < b.lead_time_hours) continue;
-    if (get('SELECT 1 FROM bakery_blackouts WHERE bakery_id = ? AND day = ?', b.id, request.delivery_date)) continue;
-    const booked = get(
-      `SELECT COUNT(*) AS n FROM orders WHERE bakery_id = ? AND delivery_date = ? AND status IN ${BUSY_STATUSES}`,
-      b.id, request.delivery_date).n;
-    if (booked >= b.max_orders_per_day) continue;
-    // Minimum order requirements
-    if (weight != null && weight < b.min_weight_kg) continue;
-    if (request.budget != null && b.min_order_amount && request.budget < b.min_order_amount) continue;
-    // Cake category (only filters when the bakery lists the categories it makes)
-    const cats = j(b.categories);
-    if (cats.length && request.cake_type !== 'Other' && !cats.includes(request.cake_type)) continue;
+// An area that isn't switched on (one a customer typed because it wasn't listed) has no bakeries yet,
+// so the request goes to bakeries across the whole city; each can still decline.
+const isListed = (areaId) => get('SELECT active FROM areas WHERE id = ?', areaId)?.active === 1;
+const servesArea = (b, areaId) => !!b.serves_all_city || !isListed(areaId)
+  || !!get('SELECT 1 FROM bakery_areas WHERE bakery_id = ? AND area_id = ?', b.id, areaId);
 
+/**
+ * Returns every approved bakery that serves the area and passes all hard requirements, with a relevance score.
+ */
+export function findMatches(request) {
+  const chosen = cityBakeries(request.city_id).filter((b) => servesArea(b, request.area_id) && !whyNot(b, request));
+
+  const stats = bakeryStats(chosen.map((b) => b.id));
+  return chosen.map((b) => {
     let score = 50;
-    if (cats.includes(request.cake_type)) score += 10;
+    if (j(b.categories).includes(request.cake_type)) score += 10;
     if (j(b.flavors).some((f) => f.toLowerCase() === request.flavor.toLowerCase())) score += 10;
     const s = stats[b.id];
     if (s.avg_rating) score += s.avg_rating * 4;
     score += Math.min(10, s.completed_orders);
-    matches.push({ bakery: b, score });
+    return { bakery: b, score };
+  }).sort((a, b) => b.score - a.score);
+}
+
+/** Open requests in the bakery's city that it was not sent, counted by reason, so the bakery can see what to change. */
+export function missedRequests(b) {
+  if (b.status !== 'approved') return [];
+  const rows = all(
+    `SELECT r.*, a.name AS area FROM cake_requests r JOIN areas a ON a.id = r.area_id
+      WHERE r.status = 'open' AND r.quotes_close_at > ? AND r.city_id = ?
+        AND NOT EXISTS (SELECT 1 FROM request_recipients rr WHERE rr.request_id = r.id AND rr.bakery_id = ?)`, now(), b.city_id, b.id);
+  const by = new Map();
+  for (const r of rows) {
+    const reason = whyNot(b, r) || (servesArea(b, r.area_id) ? null : 'area');
+    if (!reason) continue; // it fits: it arrives within a minute, or enough bakeries already have it
+    if (!by.has(reason)) by.set(reason, { reason, count: 0, details: new Set() });
+    const m = by.get(reason);
+    m.count += 1;
+    if (reason === 'area') m.details.add(r.area);
+    if (reason === 'type') m.details.add(r.cake_type);
   }
-  matches.sort((a, b) => b.score - a.score);
-  return matches;
+  return [...by.values()].map((m) => ({ ...m, details: [...m.details].slice(0, 5) }));
 }
 
 /**
@@ -68,6 +91,7 @@ export function distribute(requestId) {
   const existing = new Set(all('SELECT bakery_id FROM request_recipients WHERE request_id = ?', requestId).map((r) => r.bakery_id));
   const cap = settingNum('max_bakeries_per_request') || 15;
   const room = Math.max(0, cap - existing.size);
+  if (!room) return 0;
   const area = get('SELECT name FROM areas WHERE id = ?', request.area_id)?.name;
   let added = 0;
   for (const m of findMatches(request)) {
@@ -84,8 +108,11 @@ export function distribute(requestId) {
   return added;
 }
 
-/** When a bakery is newly approved, offer it all still-open requests it qualifies for. */
-export function distributeToBakery(bakeryId) {
+/**
+ * Offers every open request to bakeries that now fit it. Runs when a bakery is approved or changes its profile or
+ * availability, and every minute, so nobody misses a request because of the order things happened in.
+ */
+export function distributeOpen() {
   const open = all("SELECT id FROM cake_requests WHERE status = 'open' AND quotes_close_at > ?", now());
   let n = 0;
   for (const { id } of open) n += distribute(id);
