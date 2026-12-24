@@ -33,9 +33,11 @@ services:
       - { key: EMAIL_VERIFY_PROVIDER, sync: false }
       - { key: KICKBOX_API_KEY, sync: false }
       - { key: ZEROBOUNCE_API_KEY, sync: false }
-      # WhatsApp alerts for bakers (off until both are set):
+      # WhatsApp for bakers (off until all four are set):
       - { key: WHATSAPP_TOKEN, sync: false }
       - { key: WHATSAPP_PHONE_NUMBER_ID, sync: false }
+      - { key: WHATSAPP_APP_SECRET, sync: false }
+      - { key: WHATSAPP_VERIFY_TOKEN, sync: false }
       # Online payment (off until both are set). Use rzp_test_ keys first:
       - { key: RAZORPAY_KEY_ID, sync: false }
       - { key: RAZORPAY_KEY_SECRET, sync: false }

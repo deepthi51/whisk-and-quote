@@ -1,23 +1,17 @@
-// WhatsApp alerts for bakers, sent through Meta's WhatsApp Cloud API using pre-approved message templates.
-// Off until both WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID are set. WHATSAPP_ENABLED=false turns it off again.
+// WhatsApp for bakers, through Meta's WhatsApp Cloud API. This file only talks to Meta; what is said to bakers and
+// what their replies mean is in baker-chat.js. Off until all four of these are set (WHATSAPP_ENABLED=false turns it off):
 //
-//   WHATSAPP_TOKEN                 permanent System User access token (whatsapp_business_messaging permission)
-//   WHATSAPP_PHONE_NUMBER_ID       the sending number's "Phone number ID" from WhatsApp > API Setup
-//   WHATSAPP_TEMPLATE_APPROVED     template sent when an admin approves a bakery     (default: bakery_approved)
-//                                    body variables: {{1}} bakery name
-//   WHATSAPP_TEMPLATE_NEW_REQUEST  template sent when a cake request matches a bakery (default: new_cake_request)
-//                                    body variables: {{1}} item ("Birthday cake", "Cupcakes"), {{2}} area, {{3}} delivery date
-//   WHATSAPP_TEMPLATE_LANG         language code the templates were approved in      (default: en)
-//   WHATSAPP_API_VERSION           Graph API version                                  (default: v23.0)
-//   WHATSAPP_API_URL               only for tests: replaces https://graph.facebook.com
+//   WHATSAPP_TOKEN            permanent System User access token (whatsapp_business_messaging permission)
+//   WHATSAPP_PHONE_NUMBER_ID  the sending number's "Phone number ID" from WhatsApp > API Setup
+//   WHATSAPP_APP_SECRET       the Meta app's secret (App settings > Basic): proves that incoming messages come from Meta
+//   WHATSAPP_VERIFY_TOKEN     any long random text; type the same text in WhatsApp > Configuration > Webhook
 //
-// Alerts never carry customer names, phones or addresses. Sending is fire-and-forget: a WhatsApp failure is
-// logged and never blocks approving a bakery or posting a request (the in-app notification is still created).
+// Optional: WHATSAPP_TEMPLATE_LANG (default en), WHATSAPP_API_VERSION (default v23.0),
+// WHATSAPP_API_URL (only for tests: replaces https://graph.facebook.com).
+import crypto from 'node:crypto';
 
-import { isBakedItem } from './constants.js';
-
-export const whatsappConfigured = () =>
-  process.env.WHATSAPP_ENABLED !== 'false' && !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_PHONE_NUMBER_ID;
+const KEYS = ['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN'];
+export const whatsappConfigured = () => process.env.WHATSAPP_ENABLED !== 'false' && KEYS.every((k) => process.env[k]);
 
 /** Bakery phones are stored as typed ("98765 43210", "+91 98765 43210"); WhatsApp wants digits with country code. */
 export function waNumber(phone) {
@@ -30,45 +24,57 @@ export function waNumber(phone) {
   return d;
 }
 
-const clean = (v) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim().slice(0, 200) || '-';
+/** Meta refuses line breaks, tabs and long runs of spaces in template texts. */
+const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || '-';
 
-export async function sendTemplate(phone, template, params = []) {
-  const to = waNumber(phone);
-  if (!whatsappConfigured() || !to) return { sent: false };
+async function post(path, body) {
   const base = (process.env.WHATSAPP_API_URL || 'https://graph.facebook.com').replace(/\/$/, '');
-  const url = `${base}/${process.env.WHATSAPP_API_VERSION || 'v23.0'}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-  const template_ = { name: template, language: { code: process.env.WHATSAPP_TEMPLATE_LANG || 'en' } };
-  if (params.length) template_.components = [{ type: 'body', parameters: params.map((p) => ({ type: 'text', text: clean(p) })) }];
-  const res = await fetch(url, {
+  const form = body instanceof FormData;
+  const res = await fetch(`${base}/${process.env.WHATSAPP_API_VERSION || 'v23.0'}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template', template: template_ }),
-    signal: AbortSignal.timeout(15000),
+    headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, ...(form ? {} : { 'Content-Type': 'application/json' }) },
+    body: form ? body : JSON.stringify(body),
+    signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`WhatsApp error (${res.status}): ${(await res.text()).slice(0, 200)}`);
-  return { sent: true };
+  return res.json();
 }
 
-const pending = new Set();
-function fire(label, p) {
-  const t = p.catch((e) => console.error(`[whatsapp] ${label}: ${e.message}`)).finally(() => pending.delete(t));
-  pending.add(t);
-}
-/** Waits for alerts still being sent (used by tests and graceful shutdown). */
-export const flushWhatsapp = () => Promise.all([...pending]);
-
-export function alertBakeryApproved(bakery) {
-  if (!whatsappConfigured() || bakery.is_demo) return;
-  fire(`approval of bakery ${bakery.id}`,
-    sendTemplate(bakery.phone, process.env.WHATSAPP_TEMPLATE_APPROVED || 'bakery_approved', [bakery.name]));
+/** Sends one message and returns its WhatsApp id, or null when WhatsApp is off or there is no number. */
+async function send(phone, message) {
+  const to = waNumber(phone);
+  if (!whatsappConfigured() || !to) return null;
+  return (await post('messages', { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...message })).messages?.[0]?.id ?? null;
 }
 
-export function alertNewRequest(bakery, request, areaName) {
-  if (!whatsappConfigured() || bakery.is_demo || request.is_demo) return;
-  fire(`request ${request.id} to bakery ${bakery.id}`,
-    sendTemplate(bakery.phone, process.env.WHATSAPP_TEMPLATE_NEW_REQUEST || 'new_cake_request',
-      [isBakedItem(request.cake_type) ? request.cake_type : `${request.cake_type} cake`, areaName, request.delivery_date]));
+/** An approved template: the only kind of message allowed when the baker hasn't written in the last 24 hours. */
+export function sendTemplate(phone, name, params = [], photoId = null) {
+  const components = [];
+  if (photoId) components.push({ type: 'header', parameters: [{ type: 'image', image: { id: photoId } }] });
+  if (params.length) components.push({ type: 'body', parameters: params.map((p) => ({ type: 'text', text: clean(p) })) });
+  return send(phone, { type: 'template', template: { name, language: { code: process.env.WHATSAPP_TEMPLATE_LANG || 'en' }, components } });
 }
 
-export const whatsappStartupReport = () =>
-  `WhatsApp alerts for bakers: ${whatsappConfigured() ? 'live' : 'off (set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID to turn on)'}`;
+/** An answer to a baker who just wrote to us, with up to 3 buttons: [[id, title], …] */
+export const sendReply = (phone, text, buttons = []) => send(phone, buttons.length
+  ? { type: 'interactive', interactive: { type: 'button', body: { text }, action: { buttons: buttons.map(([id, title]) => ({ type: 'reply', reply: { id, title } })) } } }
+  : { type: 'text', text: { body: text } });
+
+/** Gives Meta a photo directly, so it never needs a public link. Returns Meta's id for it. */
+export async function uploadPhoto(buffer, mime) {
+  const f = new FormData();
+  f.append('messaging_product', 'whatsapp');
+  f.append('type', mime);
+  f.append('file', new Blob([buffer], { type: mime }), mime === 'image/png' ? 'cake.png' : 'cake.jpg');
+  return (await post('media', f)).id;
+}
+
+const same = (a, b) => { const [x, y] = [a, b].map((v) => crypto.createHash('sha256').update(String(v ?? '')).digest()); return crypto.timingSafeEqual(x, y); };
+/** Is this incoming call signed with our Meta app's secret? */
+export const fromMeta = (raw, signature) => same(signature, `sha256=${crypto.createHmac('sha256', process.env.WHATSAPP_APP_SECRET).update(raw).digest('hex')}`);
+export const verifyTokenOk = (token) => same(token, process.env.WHATSAPP_VERIFY_TOKEN);
+
+export const whatsappStartupReport = () => {
+  const missing = KEYS.filter((k) => !process.env[k]);
+  return `WhatsApp for bakers: ${whatsappConfigured() ? 'live' : missing.length ? `off (not set: ${missing.join(', ')})` : 'off (WHATSAPP_ENABLED=false)'}`;
+};

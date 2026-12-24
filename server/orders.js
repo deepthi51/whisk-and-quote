@@ -1,5 +1,6 @@
 // Order lifecycle. A quotation only becomes a CONFIRMED order after (1) the customer accepts it and
 // (2) the customer completes the booking step (contact + fulfilment + payment choice).
+import { alertOrderConfirmed } from './baker-chat.js';
 import { all, get, run, now, tx, settingNum, settingBool, audit } from './db.js';
 import { conflict, badRequest, forbidden } from './lib/app.js';
 import { courierConfigured } from './courier.js';
@@ -78,9 +79,10 @@ export function finalizeBooking(orderId) {
     const others = all("SELECT q.id, b.user_id FROM quotations q JOIN bakeries b ON b.id = q.bakery_id WHERE q.request_id = ? AND q.id != ? AND q.status = 'submitted'", o.request_id, o.quotation_id);
     run("UPDATE quotations SET status = 'not_selected', updated_at = ? WHERE request_id = ? AND id != ? AND status = 'submitted'", now(), o.request_id, o.quotation_id);
     addEvent(orderId, 'confirmed', 'Booking confirmed.', 'customer');
-    return { o, bakeryUserId: b.user_id, others };
+    return { o, b, bakeryUserId: b.user_id, others };
   });
   notify(info.bakeryUserId, 'order_confirmed', 'New confirmed order', 'A customer has booked your quotation. Open the order for the details.', `#/orders/${orderId}`);
+  alertOrderConfirmed(info.b, info.o);
   notify(info.o.customer_id, 'order_confirmed', 'Your order is confirmed', 'The bakery has been notified. You can follow progress on the tracking page.', `#/orders/${orderId}`);
   if (info.o.fulfilment === 'delivery' && (info.o.vehicle === 'car' || !courierConfigured())) notifyAdmins('rider_needed', `Book a ${info.o.vehicle === 'car' ? 'car' : 'rider'} for order #${orderId}`, `Needed on ${info.o.delivery_date} at ${info.o.delivery_time}.`, `#/orders/${orderId}`);
   for (const x of info.others) notify(x.user_id, 'quote_not_selected', 'Customer chose another bakery', 'Thanks for quoting. This request has now been booked elsewhere.', null);

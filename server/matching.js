@@ -2,7 +2,7 @@
 // Only bakeries that can plausibly fulfil it are contacted, so nobody gets irrelevant requests.
 import { all, get, run, now, settingNum } from './db.js';
 import { j, notify, bakeryStats, effectiveWeight } from './util.js';
-import { alertNewRequest } from './whatsapp.js';
+import { alertNewRequest } from './baker-chat.js';
 import { isBakedItem, OLD_CUPCAKES } from './constants.js';
 
 const BUSY_STATUSES = "('confirmed','preparing','ready','out_for_delivery','delivered','completed')";
