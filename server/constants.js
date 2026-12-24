@@ -4,12 +4,14 @@ export const BRAND = process.env.BRAND_NAME || 'Whisk and Quote';
 // Cake occasions/styles. A request for a cake uses one of these as its type.
 export const CAKE_CATEGORIES = [
   'Birthday', 'Wedding', 'Anniversary', 'Kids theme', 'Photo cake', 'Fondant / sculpted',
-  'Baby shower', 'Corporate', 'Cupcakes / dessert table', 'Other',
+  'Baby shower', 'Corporate', 'Other',
 ];
 // Other baked goods customers can ask for. These are counted in pieces, not kg.
 export const BAKED_ITEMS = [
   'Cupcakes', 'Brownies', 'Cookies', 'Pastries', 'Donuts', 'Jar cakes & desserts', 'Dessert box / hamper', 'Breads & buns',
 ];
+// Used to be a separate choice next to "Cupcakes", so bakers who picked it missed cupcake requests. Saved uses still count as Cupcakes.
+export const OLD_CUPCAKES = 'Cupcakes / dessert table';
 export const CATEGORIES = [...CAKE_CATEGORIES, ...BAKED_ITEMS];
 export const isBakedItem = (type) => BAKED_ITEMS.includes(type);
 export const FLAVORS = [

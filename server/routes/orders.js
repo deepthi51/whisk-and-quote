@@ -4,6 +4,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/app.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { acceptQuote, releaseHold, finalizeBooking, advanceOrder, completeOrder, cancelConfirmed, assertBakeryFree, bakeryShare } from '../orders.js';
 import { bakeryPublic, orderSummary, orderEvents, quoteView, requestForBakery, requestImages } from '../views.js';
+import { saveUpload, deleteFile } from '../files.js';
 import { notify, notifyAdmins, j } from '../util.js';
 import { checkAddress, tracking, collectWindow, courierForAdmin } from '../courier.js';
 import { paymentsConfigured, startPayment, settlePayment, verifyGatewaySignature } from '../payments.js';
@@ -20,6 +21,10 @@ function loadOrder(req) {
   return { o, bakery, isCustomer, isBakery, isAdmin };
 }
 
+const MAX_PHOTOS = 4;
+const FINISHED = ['ready', 'out_for_delivery', 'delivered', 'completed'];
+const finishedPhotos = (orderId) => all('SELECT file_id FROM order_photos WHERE order_id = ? ORDER BY file_id', orderId).map((p) => p.file_id);
+
 export function orderDetail(o, bakery, viewer) {
   const reqRow = get('SELECT * FROM cake_requests WHERE id = ?', o.request_id);
   const q = get('SELECT * FROM quotations WHERE id = ?', o.quotation_id);
@@ -31,6 +36,7 @@ export function orderDetail(o, bakery, viewer) {
     quote: quoteView(q),
     bakery: bakeryPublic(bakery),
     events: orderEvents(o.id),
+    photos: finishedPhotos(o.id), photo_asked: !!o.photo_asked_at,
     review: get('SELECT id, rating, design_rating, punctuality_rating, title, body, reply, replied_at, hidden, created_at FROM reviews WHERE order_id = ?', o.id) || null,
     can_review: ['delivered', 'completed'].includes(o.status) && viewer === 'customer' && !get('SELECT 1 FROM reviews WHERE order_id = ?', o.id),
   };
@@ -174,6 +180,32 @@ export default function (app) {
     const { o } = loadOrder(req);
     completeOrder(o, 'customer');
     return { ok: true };
+  });
+
+  // ---- Photo of the finished cake: seen only by this customer, this bakery and admins ----
+  app.post('/api/orders/:id/photo-request', requireRole('customer'), (req) => {
+    const { o, bakery } = loadOrder(req);
+    if (!['ready', 'out_for_delivery'].includes(o.status)) throw conflict('You can ask for a photo once your order is ready.');
+    if (o.photo_asked_at || finishedPhotos(o.id).length) return { ok: true };
+    run('UPDATE orders SET photo_asked_at = ? WHERE id = ?', now(), o.id);
+    notify(bakery.user_id, 'photo_request', `Order #${o.id}: the customer would like a photo`, 'Please add a photo of the finished order.', `#/orders/${o.id}`);
+    return { ok: true };
+  });
+
+  app.post('/api/orders/:id/photos', requireRole('bakery'), async (req) => {
+    const { o } = loadOrder(req);
+    if (o.status !== 'preparing' && !FINISHED.includes(o.status)) throw conflict('Photos can be added once you start preparing the order.');
+    const { files } = await req.multipart({ maxFiles: MAX_PHOTOS });
+    const imgs = files.filter((f) => f.field === 'images');
+    if (!imgs.length) throw badRequest('Please choose a photo.', { images: 'Please choose a photo.' });
+    if (finishedPhotos(o.id).length + imgs.length > MAX_PHOTOS) throw badRequest(`You can add up to ${MAX_PHOTOS} photos to an order.`);
+    const ids = [];
+    try {
+      for (const f of imgs) ids.push(saveUpload(f, { kind: 'reference', ownerId: req.user.id }));
+      tx(() => ids.forEach((fid) => run('INSERT INTO order_photos(order_id, file_id, created_at) VALUES (?,?,?)', o.id, fid, now())));
+    } catch (e) { ids.forEach(deleteFile); throw e; }
+    notify(o.customer_id, 'order_photo', 'See your finished order', 'The bakery added a photo.', `#/orders/${o.id}`);
+    return { added: ids.length };
   });
 
   // ---- Reviews ----

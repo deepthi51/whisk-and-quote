@@ -94,7 +94,7 @@ export const statusNote = (b) => {
   if (b.status === 'suspended') return h`<div class="form-alert" role="status"><b>Your bakery is suspended.</b> ${b.status_reason || ''}</div>`;
   return '';
 };
-export const imgs = (ids, cls = 'refs') => h`<div class="${cls}">${ids.map((id) => h`<img src="/api/files/${id}" alt="Customer reference photo" loading="lazy" data-zoom>`)}</div>`;
+export const imgs = (ids, cls = 'refs', alt = 'Customer reference photo') => h`<div class="${cls}">${ids.map((id) => h`<img src="/api/files/${id}" alt="${alt}" loading="lazy" data-zoom>`)}</div>`;
 export { esc };
 
 // ---- Verification by code: the person chooses to verify their phone OR their email ----

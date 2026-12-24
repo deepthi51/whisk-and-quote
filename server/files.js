@@ -46,6 +46,7 @@ export function deleteFile(fileId) {
  * Who may view a file?
  *  - portfolio images: anyone (they are the bakery's public gallery)
  *  - reference images: the customer who owns the request, admins, and bakeries the request was sent to
+ *  - photos of the finished cake: the bakery that took them, that order's customer, and admins
  *  - licence documents: the owning bakery and admins
  */
 export function canViewFile(file, user) {
@@ -60,5 +61,5 @@ export function canViewFile(file, user) {
          JOIN bakeries b ON b.id = rr.bakery_id
         WHERE ri.file_id = ? AND b.user_id = ? AND rr.status != 'declined'`, file.id, user.id);
   }
-  return false;
+  return !!get('SELECT 1 FROM order_photos p JOIN orders o ON o.id = p.order_id WHERE p.file_id = ? AND o.customer_id = ?', file.id, user.id);
 }

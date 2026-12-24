@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_SETTINGS, HYDERABAD_AREAS } from './constants.js';
+import { DEFAULT_SETTINGS, HYDERABAD_AREAS, OLD_CUPCAKES } from './constants.js';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -178,6 +178,11 @@ CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
 -- A quotation can be re-accepted after an abandoned booking, but only one live order may exist for it.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_active_quote ON orders(quotation_id) WHERE status != 'cancelled';
 CREATE INDEX IF NOT EXISTS idx_orders_bakery ON orders(bakery_id, status);
+CREATE TABLE IF NOT EXISTS order_photos (
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, created_at TEXT NOT NULL,
+  PRIMARY KEY (order_id, file_id)
+);
 CREATE TABLE IF NOT EXISTS order_events (
   id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   status TEXT NOT NULL, note TEXT, actor_role TEXT, created_at TEXT NOT NULL
@@ -243,6 +248,11 @@ CREATE TABLE IF NOT EXISTS audit_log (
 db.exec(SCHEMA);
 try { db.exec('ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
 try { db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0'); } catch { /* column already exists */ }
+// Bakers who picked the old "Cupcakes / dessert table" now have "Cupcakes".
+for (const b of all('SELECT id, categories FROM bakeries WHERE categories LIKE ?', `%${OLD_CUPCAKES}%`)) {
+  const cats = JSON.parse(b.categories).map((c) => (c === OLD_CUPCAKES ? 'Cupcakes' : c));
+  run('UPDATE bakeries SET categories = ? WHERE id = ?', JSON.stringify([...new Set(cats)]), b.id);
+}
 
 // Columns added after the first release. Each is skipped if the database already has it.
 for (const [table, name] of [
@@ -250,6 +260,7 @@ for (const [table, name] of [
   ['orders', 'rider_name'], ['orders', 'rider_phone'], ['orders', 'rider_link'],
   ['orders', 'rider_error'], ['orders', 'rider_try_at'], ['orders', 'rider_manual'], // problems with automatic booking
   ['orders', 'payout_amount'], ['orders', 'payout_ref'], ['orders', 'payout_at'],
+  ['orders', 'photo_asked_at'], // the customer asked to see the finished cake
 ]) {
   if (!all(`PRAGMA table_info(${table})`).some((c) => c.name === name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${{ payout_amount: 'INTEGER', rider_manual: 'INTEGER NOT NULL DEFAULT 0' }[name] || 'TEXT'}`);
 }
