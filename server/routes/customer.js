@@ -69,8 +69,11 @@ export default function (app) {
     if (first) throw badRequest(fieldErr[first], fieldErr);
 
     const windowH = settingNum('quote_window_hours') || 48;
-    let close = Math.min(Date.now() + windowH * 3600_000, new Date(ts).getTime() - 6 * 3600_000);
-    close = Math.max(close, Date.now() + 3600_000);
+    // Quotes close a day before the order is due, so there is time to choose and bake.
+    // For short-notice requests, bakers get half of the time that is left.
+    const due = new Date(ts).getTime();
+    const lastCall = Math.max(due - 24 * 3600_000, Date.now() + (due - Date.now()) / 2);
+    const close = Math.min(Date.now() + windowH * 3600_000, lastCall);
 
     const saved = [];
     try {

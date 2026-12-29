@@ -16,7 +16,7 @@ const BAKERIES = [
   { slug: 'sugar-loft', name: '[DEMO] Sugar Loft Studio', type: 'shop', perKg: 900, cats: ['Birthday', 'Wedding', 'Anniversary', 'Fondant / sculpted'], flavors: ['Chocolate truffle', 'Red velvet', 'Vanilla'], palette: ['#F4C7D4', '#C2415C', '#FFF4EA'], eggless: true },
   { slug: 'homemade-hearth', name: '[DEMO] Hearth & Whisk (home baker)', type: 'home', perKg: 650, cats: ['Birthday', 'Kids theme', 'Photo cake'], flavors: ['Butterscotch', 'Pineapple', 'Black forest'], palette: ['#F7D9A8', '#8A5A2B', '#FFF8EC'], eggless: true },
   { slug: 'tier-and-ribbon', name: '[DEMO] Tier & Ribbon Patisserie', type: 'shop', perKg: 1400, cats: ['Wedding', 'Anniversary', 'Corporate', 'Fondant / sculpted'], flavors: ['Red velvet', 'Cheesecake', 'Biscoff / lotus'], palette: ['#CFE3D2', '#4C7A5A', '#F8FBF5'], eggless: false },
-  { slug: 'crumb-couture', name: '[DEMO] Crumb Couture', type: 'home', perKg: 800, cats: ['Birthday', 'Kids theme', 'Baby shower', 'Cupcakes / dessert table'], flavors: ['Strawberry', 'Vanilla', 'Fresh fruit'], palette: ['#D9D4F0', '#6A5BB5', '#FAF8FF'], eggless: true },
+  { slug: 'crumb-couture', name: '[DEMO] Crumb Couture', type: 'home', perKg: 800, cats: ['Birthday', 'Kids theme', 'Baby shower', 'Cupcakes'], flavors: ['Strawberry', 'Vanilla', 'Fresh fruit'], palette: ['#D9D4F0', '#6A5BB5', '#FAF8FF'], eggless: true },
   { slug: 'golden-crust', name: '[DEMO] Golden Crust Cakes', type: 'shop', perKg: 750, cats: ['Birthday', 'Anniversary', 'Photo cake', 'Other'], flavors: ['Chocolate truffle', 'Mango', 'Coffee / mocha'], palette: ['#FCE2A9', '#B8893B', '#FFFBEF'], eggless: true },
 ];
 

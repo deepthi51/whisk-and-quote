@@ -3,6 +3,7 @@ import { all, run, now, settingNum } from './db.js';
 import { releaseHold, completeOrder } from './orders.js';
 import { checkPayments } from './payments.js';
 import { runDeliveries } from './courier.js';
+import { distributeOpen } from './matching.js';
 import { notify, hoursFromNow } from './util.js';
 
 export function sweep() {
@@ -21,6 +22,8 @@ export function sweep() {
     notify(r.customer_id, 'request_expired', 'Your cake request has closed',
       'No quotations are available any more. You can post a new request with a different date, area or budget.', `#/requests/${r.id}`);
   }
+  // Requests still open: offer them to bakeries that joined or changed their settings since.
+  distributeOpen();
   // 4. Delivered orders complete on their own if the customer does not confirm.
   const hrs = settingNum('auto_complete_hours') || 24;
   for (const o of all("SELECT * FROM orders WHERE status = 'delivered' AND delivered_at < ?", hoursFromNow(-hrs))) completeOrder(o, 'system');
