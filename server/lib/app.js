@@ -126,6 +126,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
   const routes = [];
   const globals = [];
   const gzipCache = new Map();
+  const pages = new Map(); // plain HTML pages: address -> function returning the HTML, or null for "not found"
   const webhooks = new Set(); // called by other companies' servers, which prove who they are with a signature
 
   function add(method, pattern, ...handlers) {
@@ -217,6 +218,14 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
       const isApi = url.pathname.startsWith('/api/');
       if (!isApi) {
         if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+        const page = pages.get(url.pathname.replace(/(.)\/$/, '$1'));
+        if (page) {
+          const html = page();
+          if (!html) throw notFound();
+          res.setHeader('Content-Type', MIME['.html']);
+          res.setHeader('Cache-Control', 'no-cache');
+          return res.end(req.method === 'HEAD' ? undefined : html);
+        }
         return await serveStatic(req, res, url.pathname);
       }
       // CSRF defence in depth (cookies are also SameSite=Lax): state-changing calls need a custom header,
@@ -267,6 +276,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
     use: (fn) => globals.push(fn),
     get: (p, ...h) => add('GET', p, ...h),
     post: (p, ...h) => add('POST', p, ...h),
+    page: (p, fn) => pages.set(p, fn),
     webhook: (p, ...h) => { webhooks.add(p); add('POST', p, ...h); },
     put: (p, ...h) => add('PUT', p, ...h),
     delete: (p, ...h) => add('DELETE', p, ...h),

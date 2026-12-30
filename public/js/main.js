@@ -19,6 +19,7 @@ async function boot() {
   $('#brand-name').textContent = brand;
   $('#foot-brand').textContent = brand;
   const mail = $('#foot-mail');
+  $('#foot-privacy').hidden = !state.config.support_email; // the page exists only with a contact address
   if (state.config.support_email) { mail.hidden = false; mail.href = `mailto:${state.config.support_email}`; mail.textContent = state.config.support_email; }
   $('#demo-banner').hidden = !state.config.demo_mode;
   $('#pilot-note').textContent = state.config.pilot_free
