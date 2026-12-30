@@ -126,6 +126,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
   const routes = [];
   const globals = [];
   const gzipCache = new Map();
+  const webhooks = new Set(); // called by other companies' servers, which prove who they are with a signature
 
   function add(method, pattern, ...handlers) {
     const keys = [];
@@ -148,6 +149,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
       const raw = await readRaw(req, 512 * 1024);
       try { return raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch { throw badRequest('Malformed JSON.'); }
     };
+    req.raw = () => readRaw(req, 1024 * 1024);
     req.multipart = async (opts) => {
       const ct = req.headers['content-type'] || '';
       const m = /multipart\/form-data;\s*boundary=(?:"([^"]+)"|([^;]+))/i.exec(ct);
@@ -219,7 +221,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
       }
       // CSRF defence in depth (cookies are also SameSite=Lax): state-changing calls need a custom header,
       // which cross-site forms cannot set and cross-origin fetches cannot send without a CORS preflight.
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.headers['x-requested-with']) {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.headers['x-requested-with'] && !webhooks.has(url.pathname)) {
         throw forbidden('Missing request header.');
       }
       for (const g of globals) await g(req, res);
@@ -265,6 +267,7 @@ export function createApp({ publicDir, csp, secureCookies = false, paymentPopups
     use: (fn) => globals.push(fn),
     get: (p, ...h) => add('GET', p, ...h),
     post: (p, ...h) => add('POST', p, ...h),
+    webhook: (p, ...h) => { webhooks.add(p); add('POST', p, ...h); },
     put: (p, ...h) => add('PUT', p, ...h),
     delete: (p, ...h) => add('DELETE', p, ...h),
     server,

@@ -18,6 +18,7 @@ import customerRoutes from './routes/customer.js';
 import bakeryRoutes from './routes/bakery.js';
 import orderRoutes from './routes/orders.js';
 import adminRoutes from './routes/admin.js';
+import whatsappRoutes from './routes/whatsapp.js';
 import { verifyPassword, endAllSessions } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +54,7 @@ customerRoutes(app);
 bakeryRoutes(app);
 orderRoutes(app);
 adminRoutes(app);
+whatsappRoutes(app);
 
 // Remembers (as a hash) which ADMIN_PASSWORD was last applied. A restart then only touches the admin's password when the
 // variable itself has changed, so a password changed on the site lasts, and changing the variable still works as a reset.

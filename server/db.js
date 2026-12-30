@@ -145,6 +145,13 @@ CREATE TABLE IF NOT EXISTS request_messages (
   body TEXT NOT NULL, created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS wa_messages (
+  id INTEGER PRIMARY KEY, wamid TEXT UNIQUE, bakery_id INTEGER NOT NULL REFERENCES bakeries(id) ON DELETE CASCADE,
+  request_id INTEGER REFERENCES cake_requests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, price INTEGER, flavor TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wa_bakery ON wa_messages(bakery_id, id);
+
 CREATE TABLE IF NOT EXISTS quotations (
   id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES cake_requests(id) ON DELETE CASCADE,
   bakery_id INTEGER NOT NULL REFERENCES bakeries(id) ON DELETE CASCADE,

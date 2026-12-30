@@ -3,7 +3,7 @@ import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, notFound, forbidden } from '../lib/app.js';
 import { requireRole, endAllSessions } from '../auth.js';
 import { distributeOpen } from '../matching.js';
-import { alertBakeryApproved } from '../whatsapp.js';
+import { alertBakeryApproved } from '../baker-chat.js';
 import { notify, bakeryStats, j } from '../util.js';
 import { quoteView, orderSummary, requestImages, orderEvents } from '../views.js';
 import { setRider, recordPayout, bakeryShare, PAYOUT_DUE } from '../orders.js';

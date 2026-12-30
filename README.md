@@ -39,12 +39,26 @@ Request formats were checked against a mock server only; none has been tried aga
 Without a sender, the code is only printed in the server window, and the sign-up page says sending isn't set up. For local testing, `OTP_DEV_ECHO=true` shows the code on the page: never use it for real customers.
 Other switches: `OTP_PHONE=false` / `OTP_EMAIL=false` remove that channel; `OTP_REQUIRED=false` turns verification off; set `OTP_SECRET` to a long random string in production.
 
-## WhatsApp alerts for bakers
-Bakers get a WhatsApp message when an admin approves their bakery and whenever a cake request matches them. It is **off** until both of these are set:
+## WhatsApp for bakers
+Bakers get each matching request on WhatsApp with the cake photo, reply with a price ("1200"), check what we read, and press **Send**: only then does the customer see it. They also hear when their bakery is approved and when a customer books. With several requests open they swipe on the right one and reply, or type `#12 1200`. For "Any flavour" they can add one: `1200 Rasmalai`. Everything else is taken from the request, as on the website's form.
+
+It is **off** until all four are set (`WHATSAPP_ENABLED=false` turns it off again):
 ```
-WHATSAPP_TOKEN=<permanent System User token>   WHATSAPP_PHONE_NUMBER_ID=<from WhatsApp > API Setup>
+WHATSAPP_TOKEN=<permanent System User token>       WHATSAPP_PHONE_NUMBER_ID=<WhatsApp > API Setup>
+WHATSAPP_APP_SECRET=<App settings > Basic>         WHATSAPP_VERIFY_TOKEN=<any long random text>
 ```
-It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = bakery name) and `new_cake_request` (`{{1}}` = item, e.g. "Birthday cake" or "Cupcakes", `{{2}}` = area, `{{3}}` = delivery date). Other names: `WHATSAPP_TEMPLATE_APPROVED`, `WHATSAPP_TEMPLATE_NEW_REQUEST`; language `WHATSAPP_TEMPLATE_LANG` (default `en`); `WHATSAPP_API_VERSION` (default `v23.0`); `WHATSAPP_ENABLED=false` turns it off. Messages never include customer details. A failed send is logged and never blocks approval or a request; the in-app notification is always created. Tested against a fake Meta server only, so send yourself a test first.
+In Meta, go to WhatsApp > Configuration > Webhook, enter `https://<your site>/api/whatsapp/webhook` and the same verify token, and subscribe to `messages`.
+
+Create these templates in WhatsApp Manager (category **Utility**, language English `en`, or set `WHATSAPP_TEMPLATE_LANG`), with exactly these names and variables:
+
+| Name | Header | Body |
+|---|---|---|
+| `bakery_approved` | none | Good news! `{{1}}` is approved on Whisk and Quote. New cake requests will reach you here. |
+| `cake_request_photo` | Image | Cake request #`{{1}}` on Whisk and Quote: `{{2}}`. Area: `{{3}}`. Needed on `{{4}}`. Notes: `{{5}}`. Reply to this message with your price in rupees, for example 1200. |
+| `cake_request` | none | the same body (used when WhatsApp can't show the photo: WebP, or over 5 MB) |
+| `order_confirmed` | none | A customer accepted your price. Order #`{{1}}`: `{{2}}`, needed on `{{3}}`. Sign in to Whisk and Quote to see the details. |
+
+Replies count only from the phone number of an approved bakery (verified, whenever the site verifies phones) and only with Meta's signature. Photos are handed to Meta directly and never get a public link. Messages never include the customer's name, phone or address, but the photo and notes do reach Meta, so mention WhatsApp in the privacy policy. A failed send is logged and blocks nothing. Tested against a fake Meta server only, so try it with your own number first.
 
 ## Payments and delivery
 **Payments (Razorpay).** Off until `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are set; until then customers pay when they get the cake. Once set, a booking is confirmed only when the customer has paid the full amount online.
