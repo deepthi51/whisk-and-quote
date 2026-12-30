@@ -58,7 +58,7 @@ Create these templates in WhatsApp Manager (category **Utility**, language Engli
 | `cake_request` | none | the same body (used when WhatsApp can't show the photo: WebP, or over 5 MB) |
 | `order_confirmed` | none | A customer accepted your price. Order #`{{1}}`: `{{2}}`, needed on `{{3}}`. Sign in to Whisk and Quote to see the details. |
 
-Replies count only from the phone number of an approved bakery (verified, whenever the site verifies phones) and only with Meta's signature. Photos are handed to Meta directly and never get a public link. Messages never include the customer's name, phone or address, but the photo and notes do reach Meta, so mention WhatsApp in the privacy policy. A failed send is logged and blocks nothing. Tested against a fake Meta server only, so try it with your own number first.
+Replies count only from the phone number of an approved bakery (verified, whenever the site verifies phones) and only with Meta's signature. Photos are handed to Meta directly and never get a public link. Messages never include the customer's name, phone or address, but the photo and notes do reach Meta, so mention WhatsApp in the privacy policy. Every message leaves `[whatsapp]` lines in the log (accepted by Meta, delivered, or why it failed), and an admin gets a notification when one fails. A failure blocks nothing. Tested against a fake Meta server only, so try it with your own number first.
 
 ## Payments and delivery
 **Payments (Razorpay).** Off until `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are set; until then customers pay when they get the cake. Once set, a booking is confirmed only when the customer has paid the full amount online.

@@ -1,7 +1,7 @@
 // Where Meta delivers bakers' WhatsApp replies: https://<site>/api/whatsapp/webhook
 import { forbidden, notFound, badRequest } from '../lib/app.js';
 import { whatsappConfigured, fromMeta, verifyTokenOk } from '../whatsapp.js';
-import { receive } from '../baker-chat.js';
+import { receive, reported } from '../baker-chat.js';
 
 export default function (app) {
   // Meta checks the address once, when it is typed in.
@@ -19,6 +19,7 @@ export default function (app) {
     let body; try { body = JSON.parse(raw.toString('utf8')); } catch { throw badRequest('Malformed JSON.'); }
     for (const { value } of (body.entry || []).flatMap((e) => e.changes || [])) {
       if (value?.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
+      for (const s of value.statuses || []) reported(s);
       for (const m of value.messages || []) receive(m);
     }
     return { ok: true };
