@@ -42,7 +42,7 @@ async function book(confirm = {}) {
   const q = await baker.post(`/api/bakery/requests/${rid}/quote`, { feasibility: 'yes', breakdown: [{ label: 'Cake', amount: 1000 }], confirmed_flavor: 'Vanilla', confirmed_weight_kg: 1, prep_hours: 2, offers_pickup: true, validity_hours: 6 });
   assert.equal(q.status, 200, JSON.stringify(q.data));
   const id = (await cust.post(`/api/quotations/${q.data.id}/accept`)).data.order_id;
-  const send = () => cust.post(`/api/orders/${id}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya', contact_phone: '98765 00001', delivery_address: '12 Rose Villa, Road 3', payment_method: 'pay_later', ...confirm });
+  const send = () => cust.post(`/api/orders/${id}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya', contact_phone: '98765 00001', delivery_address: '12 Rose Villa, Road 3', delivery_pincode: '500072', payment_method: 'pay_later', ...confirm });
   return { id, send, res: await send() };
 }
 
@@ -54,7 +54,7 @@ before(async () => {
     const bad = (errors, parameter_errors = null) => send(400, { is_successful: false, errors, parameter_errors });
     const url = new URL(req.url, 'http://x');
     if (req.headers['x-dv-auth-token'] !== 'tok') return bad(['invalid_auth_token']);
-    if (url.pathname === '/calculate-order') return borzo.badAddress ? bad(['invalid_parameters'], { points: [null, { address: ['address_not_found'] }] }) : send(200, { is_successful: true, order: { payment_amount: '80.00' } });
+    if (url.pathname === '/calculate-order') return borzo.badAddress ? bad(['invalid_parameters'], { points: [null, { address: ['address_not_found'] }] }) : send(200, { is_successful: true, order: { payment_amount: 'price' in borzo ? borzo.price : '80.00' } });
     if (url.pathname === '/create-order') {
       if (borzo.refuse) return bad([borzo.refuse]);
       const o = { ...body, order_id: 1000 + borzo.orders.length, status: 'available', payment_amount: '80.00', courier: null, payment_method: borzo.paidBy || body.payment_method };
@@ -76,7 +76,7 @@ before(async () => {
   cfg = (await cust.get('/api/config')).data;
   await cust.post('/api/auth/register', { name: 'Priya Sharma', email: 'priya@test.example', phone: '9876500001', password: 'Passw0rdTest', accept_terms: true });
   const b = await baker.post('/api/auth/register-bakery', { name: 'Rider Bakery', owner_name: 'Owner', email: 'b@test.example', phone: '9876543211', password: 'Passw0rdTest', type: 'home', city_id: cfg.cities[0].id,
-    address: '1 Test Street', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_pickup: true, lead_time_hours: 2, max_orders_per_day: 50, accept_terms: true });
+    address: '1 Test Street', pincode: '500072', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_pickup: true, lead_time_hours: 2, max_orders_per_day: 50, accept_terms: true });
   assert.equal(b.status, 200, JSON.stringify(b.data));
   await admin.post('/api/auth/login', { email: 'admin@test.example', password: 'AdminPass123' });
   await admin.post(`/api/admin/bakeries/${b.data.bakery.id}/status`, { action: 'approve' });
@@ -116,6 +116,25 @@ test('waits until the delivery is near, then books, tracks and completes it with
   await until(async () => (await order(id)).order.status === 'delivered', 'delivered');
   assert.deepEqual((await order(id)).events.map((e) => e.status).slice(1), ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered']);
   assert.equal(forOrder(id).length, 1, 'booked exactly once');
+});
+
+test('the customer pays the delivery company’s price, held once shown', async () => {
+  borzo.price = '143.20';
+  const { id, res } = await book({ delivery_charge: 999 });
+  assert.equal(res.status, 409, 'not the price the customer was shown');
+  const ask = (address) => cust.post(`/api/orders/${id}/delivery-charge`, { pincode: '500072', address });
+  assert.equal((await ask('short')).status, 400);
+  assert.equal((await ask('12 Rose Villa, Road 3')).data.charge, 144);
+  borzo.price = '300.00';
+  assert.equal((await ask('12 Rose Villa, Road 3')).data.charge, 144, 'the shown price holds');
+  assert.equal((await ask('90 Other Street, Road 8')).data.charge, 300);
+  borzo.price = null; // no price in the answer: our own rates
+  assert.equal((await ask('77 Third Street, Road 9')).data.charge, 100);
+  borzo.price = '80.00';
+  assert.equal((await ask('12 Rose Villa, Road 3')).data.charge, 80);
+  assert.equal((await cust.post(`/api/orders/${id}/confirm`, { fulfilment: 'delivery', contact_name: 'Priya', contact_phone: '98765 00001', delivery_address: '12 Rose Villa, Road 3', delivery_pincode: '500072', delivery_charge: 80, payment_method: 'pay_later' })).status, 200);
+  const o = (await order(id)).order;
+  assert.deepEqual([o.delivery_charge, o.total], [80, 1080]);
 });
 
 test('a lost reply does not book two riders', async () => {

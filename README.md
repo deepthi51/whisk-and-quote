@@ -53,7 +53,8 @@ It uses two Meta-approved **Utility** templates: `bakery_approved` (`{{1}}` = ba
 - When a paid order is completed, the bakery appears under *Bakeries to pay* with its UPI ID and amount (cake price less commission). Pay it from your own UPI or bank app, then mark it. The site does not move money to bakeries.
 - Tested against a fake Razorpay server only. Try `rzp_test_` keys before live ones.
 
-**Delivery (Borzo).** The platform arranges every rider, and bakeries do nothing after the cake is ready. They quote for the cake only; the delivery charge comes from Admin → Settings. They never see the customer's address.
+**Delivery (Borzo).** The platform arranges every rider, and bakeries do nothing after the cake is ready. They quote for the cake only. They never see the customer's address.
+- **Delivery charge.** Added when the customer books and gives the delivery pincode. The site estimates the road distance between the two pincodes (`server/data/pincodes.json`, no map service) and applies the rates in Admin → Settings: a charge up to a set distance, then an amount per extra km. The per-km rate starts at 0, so every delivery costs the first amount until you set it. If a pincode is not in the list, only the first amount is charged. Pickup is free.
 - Set `BORZO_API_TOKEN` to turn on automatic booking. It uses Borzo's test server until `BORZO_LIVE=true`, which books and pays for real riders.
 - A rider is booked 3 hours before the delivery time (Admin → Settings) and asked to reach the bakery 90 to 60 minutes before it. Borzo's status moves the order to *Out for delivery* and *Delivered*. The customer sees the rider on a map (Leaflet, OpenStreetMap tiles) once the rider has the cake.
 - If Borzo refuses, it is tried again every 10 minutes and the admin is told. If Borzo cancels or can't deliver, the order waits for the admin, who can book again or type in a rider.

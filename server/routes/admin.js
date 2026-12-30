@@ -22,11 +22,19 @@ const SETTING_RULES = {
   booking_hold_minutes: r.int('Booking hold (minutes)', { min: 10, max: 1440 }),
   rider_lead_hours: r.int('Book riders (hours before)', { min: 2, max: 24 }),
   delivery_fee: r.int('Delivery charge', { min: 0, max: 5000 }),
+  delivery_base_km: r.int('Distance included (km)', { min: 0, max: 200 }),
+  delivery_per_km: r.num('Charge per extra km', { min: 0, max: 500 }),
+  car_fee: r.int('Car charge', { min: 0, max: 10000 }),
+  car_base_km: r.int('Distance included for a car (km)', { min: 0, max: 200 }),
+  car_per_km: r.num('Car charge per extra km', { min: 0, max: 500 }),
+  scooter_max_kg: r.num('Heaviest cake by scooter (kg)', { min: 0.5, max: 20 }),
+  scooter_max_pieces: r.int('Most pieces by scooter', { min: 1, max: 1000 }),
+  delivery_max_km: r.int('Farthest delivery (km)', { min: 1, max: 500 }),
   auto_complete_hours: r.int('Auto-complete (hours)', { min: 1, max: 240 }),
 };
 
 // With a delivery service, only orders it couldn't handle need a person.
-const NEEDS_RIDER = `fulfilment = 'delivery' AND rider_name IS NULL AND status IN ('confirmed','preparing','ready')${courierConfigured() ? ' AND rider_error IS NOT NULL' : ''}`;
+const NEEDS_RIDER = `fulfilment = 'delivery' AND rider_name IS NULL AND status IN ('confirmed','preparing','ready')${courierConfigured() ? " AND (rider_error IS NOT NULL OR vehicle = 'car')" : ''}`;
 
 function daySeries(table, col, days = 14, where = '1=1') {
   const rows = all(`SELECT substr(${col}, 1, 10) AS d, COUNT(*) AS n FROM ${table} WHERE ${where} AND ${col} >= ? GROUP BY d`,
@@ -199,7 +207,7 @@ export default function (app) {
            JOIN bakeries b ON b.id = o.bakery_id JOIN cake_requests r ON r.id = o.request_id JOIN areas a ON a.id = r.area_id
           WHERE o.fulfilment = 'delivery' AND o.status IN ('confirmed','preparing','ready','out_for_delivery')
           ORDER BY o.delivery_date, o.delivery_time`)
-      .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, bakery_address: o.bakery_address, area: o.area, rider_name: o.rider_name, rider_error: o.rider_error, automatic: courierConfigured() && !o.rider_manual, cost: o.cost })));
+      .map((o) => ({ ...orderSummary(o), bakery_name: o.bakery_name, bakery_address: o.bakery_address, area: o.area, rider_name: o.rider_name, rider_error: o.rider_error, automatic: courierConfigured() && !o.rider_manual, cost: o.cost, vehicle: o.vehicle })));
 
   app.post('/api/admin/orders/:id/rider', admin, async (req) => {
     const o = get('SELECT * FROM orders WHERE id = ?', req.params.id);
@@ -210,6 +218,17 @@ export default function (app) {
     }, await req.json());
     if (get("SELECT 1 FROM deliveries WHERE order_id = ? AND status IN ('booking','active')", o.id)) throw conflict('Cancel the automatic booking first.');
     setRider(o, d, req.user.id);
+    return { ok: true };
+  });
+
+  app.post('/api/admin/orders/:id/vehicle', admin, async (req) => {
+    const o = get('SELECT * FROM orders WHERE id = ?', req.params.id);
+    if (!o) throw notFound();
+    const d = validate({ vehicle: r.oneOf('Vehicle', ['scooter', 'car']) }, await req.json());
+    if (o.fulfilment !== 'delivery' || !['confirmed', 'preparing', 'ready'].includes(o.status)) throw badRequest('This order can’t be changed any more.');
+    if (o.rider_name || get("SELECT 1 FROM deliveries WHERE order_id = ? AND status IN ('booking','active')", o.id)) throw conflict('A rider is already booked. Cancel or replace the rider instead.');
+    run('UPDATE orders SET vehicle = ?, rider_manual = ? WHERE id = ?', d.vehicle, d.vehicle === 'car', o.id);
+    audit(req.user.id, `order.vehicle_${d.vehicle}`, 'order', o.id);
     return { ok: true };
   });
 
@@ -224,6 +243,7 @@ export default function (app) {
       run('UPDATE orders SET rider_manual = 1 WHERE id = ?', o.id);
     } else {
       if (o.fulfilment !== 'delivery' || !['confirmed', 'preparing', 'ready'].includes(o.status)) throw badRequest('This order doesn’t need a rider.');
+      if (o.vehicle === 'car') throw badRequest('This order needs a car, and Borzo is set up for motorbikes only. Add a driver yourself, or change the vehicle to scooter.');
       run('UPDATE orders SET rider_manual = 0, rider_name = NULL, rider_phone = NULL, rider_link = NULL WHERE id = ?', o.id);
       await bookRider({ ...o, rider_name: null });
       const { rider_error: err } = get('SELECT rider_error FROM orders WHERE id = ?', o.id);

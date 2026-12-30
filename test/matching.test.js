@@ -29,7 +29,7 @@ function client() {
 const area = (name) => city.areas.find((a) => a.name === name).id;
 const hours = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => [d, { closed: false, open: '09:00', close: '20:00' }]));
 const profile = (over) => ({
-  name: `Bakery ${n}`, owner_name: 'Owner', phone: `98765000${10 + n}`, type: 'home', city_id: city.id, address: 'Street 1', serves_all_city: false,
+  name: `Bakery ${n}`, owner_name: 'Owner', phone: `98765000${10 + n}`, type: 'home', city_id: city.id, address: 'Street 1', pincode: '500072', serves_all_city: false,
   area_ids: [area('KPHB Colony')], categories: ['Birthday'], flavors: [], offers_egg: true, offers_eggless: true, min_weight_kg: 0.5, min_order_amount: 0,
   lead_time_hours: 24, max_orders_per_day: 5, offers_pickup: true, hours, ...over,
 });

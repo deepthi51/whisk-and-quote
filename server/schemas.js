@@ -27,6 +27,7 @@ export const bakeryProfileSchema = {
   type: r.oneOf('Bakery type', BAKERY_TYPES),
   city_id: r.int('City', { min: 1 }),
   address: r.str('Address', { min: 6, max: 300 }),
+  pincode: r.str('Pincode', { pattern: /^[1-9]\d{5}$/, patternMsg: 'Enter the 6-digit pincode.' }),
   serves_all_city: r.bool(),
   area_ids: r.list('Serviceable areas', r.int('Area', { min: 1 }), { max: 1000 }),
   description: r.str('About your bakery', { required: false, max: 1000, multiline: true }),

@@ -93,7 +93,15 @@ export const DEFAULT_SETTINGS = {
   max_bakeries_per_request: '15',
   booking_hold_minutes: '120',      // time a customer has to complete booking after accepting a quote
   timezone_offset_minutes: '330',   // Asia/Kolkata. Delivery dates/times are interpreted in this offset.
-  delivery_fee: '100',              // rupees the customer pays for delivery; the platform books the rider
+  delivery_fee: '100',              // rupees for a delivery up to delivery_base_km; also used when the distance is unknown
+  delivery_base_km: '5',
+  delivery_per_km: '0',             // rupees for each further km
+  car_fee: '100',                   // the same for orders that need a car
+  car_base_km: '5',
+  car_per_km: '0',
+  scooter_max_kg: '2',              // heavier or tiered cakes go by car
+  scooter_max_pieces: '24',         // cupcakes, brownies…: larger orders go by car
+  delivery_max_km: '60',
   rider_lead_hours: '3',            // with a delivery service: book the rider this long before the delivery time
   auto_complete_hours: '24',        // delivered orders complete automatically after this long
 };

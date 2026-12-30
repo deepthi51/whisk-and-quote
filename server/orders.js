@@ -82,7 +82,7 @@ export function finalizeBooking(orderId) {
   });
   notify(info.bakeryUserId, 'order_confirmed', 'New confirmed order', 'A customer has booked your quotation. Open the order for the details.', `#/orders/${orderId}`);
   notify(info.o.customer_id, 'order_confirmed', 'Your order is confirmed', 'The bakery has been notified. You can follow progress on the tracking page.', `#/orders/${orderId}`);
-  if (info.o.fulfilment === 'delivery' && !courierConfigured()) notifyAdmins('rider_needed', `Book a rider for order #${orderId}`, `Needed on ${info.o.delivery_date} at ${info.o.delivery_time}.`, `#/orders/${orderId}`);
+  if (info.o.fulfilment === 'delivery' && (info.o.vehicle === 'car' || !courierConfigured())) notifyAdmins('rider_needed', `Book a ${info.o.vehicle === 'car' ? 'car' : 'rider'} for order #${orderId}`, `Needed on ${info.o.delivery_date} at ${info.o.delivery_time}.`, `#/orders/${orderId}`);
   for (const x of info.others) notify(x.user_id, 'quote_not_selected', 'Customer chose another bakery', 'Thanks for quoting. This request has now been booked elsewhere.', null);
 }
 
@@ -109,7 +109,7 @@ export function advanceOrder(order, note, role = 'bakery') {
     out_for_delivery: ['Your cake is out for delivery', 'It should reach you shortly.'],
     delivered: [order.fulfilment === 'pickup' ? 'Cake handed over' : 'Cake delivered', 'Please confirm you received it and rate your experience.'],
   }[next];
-  if (next === 'ready' && order.fulfilment === 'delivery' && !courierConfigured()) {
+  if (next === 'ready' && order.fulfilment === 'delivery' && (order.vehicle === 'car' || !courierConfigured())) {
     notifyAdmins('order_ready', `Order #${order.id} is ready to collect`, order.rider_name ? `Rider: ${order.rider_name}` : 'No rider is booked yet.', `#/orders/${order.id}`);
   }
   notify(order.customer_id, 'order_status', msg[0], msg[1], `#/orders/${order.id}`);

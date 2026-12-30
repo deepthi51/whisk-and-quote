@@ -89,7 +89,7 @@ test('guesses at one account are limited across addresses, without locking out i
 test('uploaded photos lose location, camera and comments but keep their orientation', async () => {
   const cfg = await (await call('GET', '/api/config')).res.json();
   const b = await call('POST', '/api/auth/register-bakery', { name: 'Photo Bakery', owner_name: 'Owner', email: 'p@test.example', phone: '9876543211', password: 'Passw0rdTest', type: 'home', city_id: cfg.cities[0].id,
-    address: '1 Test Street, Hyderabad', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_delivery: true, offers_pickup: true, accept_terms: true });
+    address: '1 Test Street, Hyderabad', pincode: '500072', serves_all_city: true, area_ids: [], categories: ['Birthday'], flavors: ['Vanilla'], offers_egg: true, offers_eggless: true, offers_delivery: true, offers_pickup: true, accept_terms: true });
   const cookie = `sid=${b.cookies.sid}`;
   const upload = (bytes) => { const fd = new FormData(); fd.append('images', new Blob([bytes]), 'cake.jpg'); return call('POST', '/api/bakery/portfolio', fd, cookie); };
   assert.equal((await upload(GPS_JPEG)).status, 200);
