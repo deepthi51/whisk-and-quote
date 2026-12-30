@@ -224,6 +224,25 @@ test('the webhook accepts only Meta', async () => {
   assert.equal((await fetch(`${BASE}/api/auth/logout`, { method: 'POST' })).status, 403, 'other calls keep their protection');
 });
 
+test('Meta’s later reports are logged, and a failure is shown to the admin once', async () => {
+  const report = (status) => {
+    const raw = JSON.stringify({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '1234567890' }, statuses: [status] } }] }] });
+    return fetch(`${BASE}/api/whatsapp/webhook`, { method: 'POST', headers: { 'X-Hub-Signature-256': `sha256=${crypto.createHmac('sha256', 'app-secret').update(raw).digest('hex')}` }, body: raw });
+  };
+  await waitFor(() => /request \d+ to bakery \d+: accepted by Meta/.test(logs));
+  assert.match(logs, /request \d+ to bakery \d+: accepted by Meta/);
+  const bell = async () => (await ctx.admin.get('/api/notifications')).data;
+  const count = async () => JSON.stringify(await bell()).split('whatsapp_failed').length - 1;
+  const before_ = await count(); // the outage above
+  assert.equal(before_, 1);
+  await report({ id: ctx.r1.msg.id, status: 'delivered' });
+  await report({ id: ctx.r1.msg.id, status: 'failed', errors: [{ code: 131049, title: 'Not delivered', error_data: { details: 'healthy ecosystem' } }] });
+  await waitFor(() => /131049/.test(logs));
+  assert.match(logs, /request \d+ to bakery \d+: delivered/);
+  assert.match(logs, /request \d+ to bakery \d+: not delivered\. Meta error 131049: Not delivered\. healthy ecosystem/);
+  assert.equal(await count(), 1, 'one unread reminder is enough');
+});
+
 test('a price reply reaches the customer only after the baker confirms it', async () => {
   const { id } = ctx.r1;
   const a = await say('Rs. 1,200/-');

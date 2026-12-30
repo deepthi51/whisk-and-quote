@@ -5,14 +5,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { all, get, run, now, UPLOAD_DIR } from './db.js';
 import { HttpError, rateLimit } from './lib/app.js';
-import { hoursFromNow, money, effectiveWeight, j } from './util.js';
+import { hoursFromNow, notifyAdmins, money, effectiveWeight, j } from './util.js';
 import { isBakedItem } from './constants.js';
 import { phoneRequired } from './otp.js';
 import { quoteFor, submitQuote } from './quotes.js';
 import { whatsappConfigured, sendTemplate, sendReply, uploadPhoto, waNumber } from './whatsapp.js';
 
+// Every message leaves a line in the log: accepted or refused here, then delivered or failed when Meta reports back.
+const labels = new Map(); // Meta's message id -> what it was, for the last few hundred messages
+function problem(label, why) {
+  console.error(`[whatsapp] ${label}: ${why}`);
+  const title = 'A WhatsApp message to a baker failed';
+  if (get("SELECT 1 FROM notifications WHERE type = 'whatsapp_failed' AND is_read = 0 AND created_at > ?", hoursFromNow(-24))) return; // one reminder is enough
+  notifyAdmins('whatsapp_failed', title, `${label}: ${why}`.slice(0, 300), null);
+}
 function fire(label, p) {
-  p.catch((e) => console.error(`[whatsapp] ${label}: ${e.message}`));
+  p.then((id) => {
+    if (!id) return console.error(`[whatsapp] ${label}: not sent, there is no phone number`);
+    labels.set(id, label);
+    if (labels.size > 500) labels.delete(labels.keys().next().value);
+    console.log(`[whatsapp] ${label}: accepted by Meta`);
+  }).catch((e) => problem(label, e.message));
+}
+/** Meta tells us later what became of a message: sent, delivered, read or failed. */
+export function reported(status) {
+  const label = labels.get(status.id) || 'a message sent earlier';
+  if (status.status === 'delivered') console.log(`[whatsapp] ${label}: delivered`);
+  if (status.status === 'failed') problem(label, `not delivered. ${(status.errors || []).map((e) => `Meta error ${e.code}: ${[e.title, e.error_data?.details].filter(Boolean).join('. ')}`).join('; ') || 'Meta gave no reason.'}`);
 }
 
 // ---- Wording ----
@@ -54,6 +73,7 @@ export function alertNewRequest(bakery, r, areaName) {
     const id = await sendTemplate(bakery.phone, photo ? 'cake_request_photo' : 'cake_request',
       [r.id, item, areaName, when(r), [r.design_notes, r.notes].filter(Boolean).join(' / ') || 'none'], photo);
     remember(id, bakery.id, r.id, 'request');
+    return id;
   })());
 }
 
@@ -184,5 +204,6 @@ export function receive(msg) {
   fire(`answer to bakery ${bakery.id}`, sendReply(bakery.phone, a.text.slice(0, 1024), a.buttons).then((id) => {
     if (a.row) run('UPDATE wa_messages SET wamid = ? WHERE id = ?', id, a.row);
     else if (a.kind) remember(id, bakery.id, a.request, a.kind);
+    return id;
   }));
 }

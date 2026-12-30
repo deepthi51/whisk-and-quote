@@ -36,7 +36,7 @@ async function post(path, body) {
     body: form ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`WhatsApp error (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`WhatsApp error (${res.status}): ${(await res.text()).slice(0, 500)}`);
   return res.json();
 }
 
