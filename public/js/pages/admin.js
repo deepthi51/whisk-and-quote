@@ -152,11 +152,19 @@ const load = {
     const qs = new URLSearchParams(); if (query.role) qs.set('role', query.role); if (query.q) qs.set('q', query.q);
     const list = await GET('/api/admin/users?' + qs);
     return { html: shell('users', h`<form class="filters" id="flt" role="search"><label class="sr" for="rl">Role</label><select id="rl" name="role">${options([['', 'All roles'], ['customer', 'Customers'], ['bakery', 'Bakeries'], ['admin', 'Admins']], query.role || '')}</select><label class="sr" for="q">Search</label><input id="q" type="text" name="q" placeholder="Name or email" value="${query.q || ''}"><button class="btn dark sm" type="submit">Filter</button></form>
-      <div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Joined</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${list.map((u) => h`<tr><td>${u.name} ${demoBadge(u.is_demo)}</td><td>${u.role}</td><td>${u.email}<br><small class="muted">${u.phone || ''}</small></td><td class="nowrap">${fmtDate(u.created_at)}</td><td class="nowrap">${u.last_login_at ? ago(u.last_login_at) : '—'}</td><td>${u.status === 'active' ? h`<span class="badge good">Active</span>` : h`<span class="badge bad">Suspended</span>`}</td><td>${u.role === 'admin' || u.id === state.me.id ? '' : h`<button class="btn ghost sm" data-u="${u.id}" data-to="${u.status === 'active' ? 'suspended' : 'active'}" data-name="${u.name}">${u.status === 'active' ? 'Suspend' : 'Reactivate'}</button>`}</td></tr>`)}</tbody></table></div>
+      <div class="tbl-wrap"><table class="data"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Joined</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>${list.map((u) => h`<tr><td>${u.name} ${demoBadge(u.is_demo)}</td><td>${u.role}</td><td>${u.email}<br><small class="muted">${u.phone || ''}</small></td><td class="nowrap">${fmtDate(u.created_at)}</td><td class="nowrap">${u.last_login_at ? ago(u.last_login_at) : '—'}</td><td>${u.status === 'active' ? h`<span class="badge good">Active</span>` : h`<span class="badge bad">Suspended</span>`}</td><td>${u.role === 'admin' || u.id === state.me.id ? '' : u.email.endsWith('@deleted.invalid') ? h`<span class="muted small">Data deleted</span>` : h`<button class="btn ghost sm" data-u="${u.id}" data-to="${u.status === 'active' ? 'suspended' : 'active'}" data-name="${u.name}">${u.status === 'active' ? 'Suspend' : 'Reactivate'}</button> <button class="btn ghost sm" data-del="${u.id}" data-name="${u.name}">Delete data</button>`}</td></tr>`)}</tbody></table></div>
       ${list.length >= 200 ? h`<p class="small muted">Showing the 200 most recent. Use search to narrow down.</p>` : ''}`),
     setup: (app) => {
       $('#flt', app).addEventListener('submit', (e) => { e.preventDefault(); go(`#/admin/users?role=${encodeURIComponent(val(e.target, 'role'))}&q=${encodeURIComponent(val(e.target, 'q'))}`); });
       app.addEventListener('click', async (e) => {
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          const typed = await dialog({ title: `Delete ${del.dataset.name}’s data?`, body: 'Their name, contact details, addresses, photos and messages are removed for good, and they can’t sign in again. Past orders keep only dates, items and amounts. This can’t be undone.', confirm: 'Delete for good', danger: true, input: { label: 'Type DELETE to confirm' } });
+          if (typed === null) return;
+          if (typed !== 'DELETE') return toast('Nothing was deleted. Type DELETE in capital letters to confirm.', 'error');
+          try { await POST(`/api/admin/users/${del.dataset.del}/delete-data`); toast('Their data was deleted.'); render(); } catch (er) { toast(er.message, 'error'); }
+          return;
+        }
         const b = e.target.closest('[data-u]'); if (!b) return;
         const sus = b.dataset.to === 'suspended';
         if (!await dialog({ title: `${sus ? 'Suspend' : 'Reactivate'} ${b.dataset.name}?`, body: sus ? 'They will be signed out and can’t sign in again until reactivated.' : 'They will be able to sign in again.', confirm: sus ? 'Suspend' : 'Reactivate', danger: sus })) return;

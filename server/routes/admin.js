@@ -2,6 +2,7 @@ import { all, get, run, now, tx, audit, setting } from '../db.js';
 import { rules as r, validate } from '../lib/validate.js';
 import { badRequest, conflict, notFound, forbidden } from '../lib/app.js';
 import { requireRole, endAllSessions } from '../auth.js';
+import { eraseUser } from '../erase.js';
 import { distributeOpen } from '../matching.js';
 import { alertBakeryApproved } from '../baker-chat.js';
 import { notify, bakeryStats, j } from '../util.js';
@@ -161,9 +162,20 @@ export default function (app) {
     if (!u) throw notFound();
     if (u.id === req.user.id) throw forbidden('You cannot change your own account status.');
     if (u.role === 'admin') throw forbidden('Admin accounts cannot be suspended here.');
+    if (u.email.endsWith('@deleted.invalid')) throw conflict('This account’s data was deleted, so it can’t be used again.');
     run('UPDATE users SET status = ? WHERE id = ?', d.status, u.id);
     if (d.status === 'suspended') endAllSessions(u.id);
     audit(req.user.id, `user.${d.status}`, 'user', u.id);
+    return { ok: true };
+  });
+
+  // Someone asked us to delete their data. This can't be undone.
+  app.post('/api/admin/users/:id/delete-data', admin, async (req) => {
+    const u = get('SELECT * FROM users WHERE id = ?', req.params.id);
+    if (!u) throw notFound();
+    if (u.role === 'admin') throw forbidden('Admin accounts can’t be deleted here.');
+    if (u.email.endsWith('@deleted.invalid')) throw conflict('This account’s data was already deleted.');
+    await eraseUser(u, req.user.id);
     return { ok: true };
   });
 

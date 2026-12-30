@@ -9,6 +9,7 @@ import { bakeryPublic, areaNames } from '../views.js';
 import { bakeryStats, ratingBreakdown } from '../util.js';
 import { paymentsConfigured } from '../payments.js';
 import { phoneRequired, emailRequired, modeOf, canSend } from '../otp.js';
+import { supportEmail } from '../privacy.js';
 import { emailCheckMode } from '../emailcheck.js';
 
 export default function (app) {
@@ -19,7 +20,7 @@ export default function (app) {
       ...c, areas: all('SELECT id, name FROM areas WHERE city_id = ? AND active = 1 ORDER BY name', c.id),
     }));
     return {
-      brand: BRAND, support_email: (process.env.SUPPORT_EMAIL || '').trim() || null,
+      brand: BRAND, support_email: supportEmail(),
       demo_mode: process.env.DEMO_MODE === 'true',
       payments_enabled: paymentsConfigured(),
       email_check: emailCheckMode() !== 'off', otp_cooldown: Number(process.env.OTP_COOLDOWN_SECONDS ?? 60), otp_phone: phoneRequired(), otp_email: emailRequired(), otp_phone_mode: modeOf('phone'), otp_email_mode: modeOf('email'), live_delivery: courierConfigured(), can_reset: canSend('email') || canSend('phone'),

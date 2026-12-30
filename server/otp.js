@@ -154,7 +154,7 @@ async function deliver(kind, target, code, purpose) {
 export const canSend = (kind) => !production() || (kind === 'phone' ? smsConfigured() : smtpConfigured());
 /** Password-reset codes are tied to the account's email and stored apart from sign-up codes, so one can't be used as the other
  *  (an email address can't contain a space, so no sign-up can produce this key). */
-const resetKey = (email) => `reset ${keyFor('email', email)}`;
+export const resetKey = (email) => `reset ${keyFor('email', email)}`;
 
 export function sendOtp(kind, target, ip) {
   // Already registered? Say so now instead of after the person has typed everything in.

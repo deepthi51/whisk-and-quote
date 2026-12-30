@@ -435,3 +435,5 @@ button.link:hover { color: var(--berry); } button.link:active { color: var(--ink
 /* Quote form: one price, everything else folded away */
 .price-main input { font-size: 1.4rem; font-weight: 700; }
 .quote-more { border-top: 1px solid var(--line); margin-top: 1rem; } .quote-more > summary { cursor: pointer; font-weight: 600; padding: .9rem 0; } .quote-more .checkline { margin-bottom: 1rem; }
+/* Privacy page */
+.legal-text { padding-bottom: 1rem; } .legal-text h2 { margin-top: 1.8rem; } .legal-text li { margin-bottom: .5rem; }
